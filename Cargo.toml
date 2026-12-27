@@ -62,3 +62,19 @@ required-features = ["commands"]
 name = "workflow"
 test = true
 required-features = ["workflow"]
+
+[[example]]
+name = "durable_command"
+required-features = ["commands"]
+
+[[example]]
+name = "queued_command"
+required-features = ["commands"]
+
+[[example]]
+name = "exclusive_job"
+required-features = ["commands"]
+
+[[example]]
+name = "recoverable_workflow"
+required-features = ["workflow"]

@@ -22,6 +22,11 @@ pub struct Request<K, T> {
 }
 
 /// A Redis receipt locates the queued message. It cannot serve as a read version.
+///
+/// ```compile_fail,E0308
+/// use chrono_app_runtime::commands::{Accepted, Committed};
+/// fn report_saved(receipt: Accepted<u32>) -> Committed<u32> { receipt }
+/// ```
 #[derive(Debug)]
 pub struct Accepted<K> {
     pub key: K,
@@ -29,12 +34,33 @@ pub struct Accepted<K> {
 }
 
 /// Only durable submissions issue this receipt. A retry recovers the original revision.
+///
+/// ```compile_fail,E0308
+/// use chrono_app_runtime::commands::{Accepted, Committed};
+/// fn locate_message(receipt: Committed<u32>) -> Accepted<u32> { receipt }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Committed<K> {
     pub key: K,
     pub revision: i64,
 }
 
+/// Acknowledge local Redis persistence and allow duplicate delivery. Consumers
+/// commit by the original scoped key. Reconcile that key after a lost reply.
+///
+/// ```no_run
+/// use chrono_app_runtime::commands::{Accepted, QueuedCommand, Request};
+/// use chrono_kameo_es::{messaging::RedisStream, StoreResult};
+///
+/// async fn accept(stream: &RedisStream<Request<u32, u32>>) -> StoreResult<Accepted<u32>> {
+///     let booking = Request { key: 1, expected_revision: 0, input: 2 };
+///     let receipt = QueuedCommand::AcceptRedeliveryAndDelayedVisibility
+///         .enqueue(stream, &booking).await?;
+///     assert!(!receipt.message_id.is_empty());
+///     Ok(receipt)
+/// }
+/// ```
+///
 /// ```compile_fail,E0061
 /// use chrono_app_runtime::commands::*;
 /// async fn rejected(stream: &chrono_kameo_es::messaging::RedisStream<Request<u32,u8>>, request: &Request<u32,u8>) {
@@ -72,6 +98,24 @@ impl QueuedCommand {
     }
 }
 
+/// Wait for a committed revision. The application's pure history lookup must
+/// distinguish an identical retry from changed input throughout the retry window.
+///
+/// ```no_run
+/// use chrono_app_runtime::commands::{Committed, DurableCommand, History, Request};
+/// use chrono_kameo_es::{Aggregate, Journal, StoreResult};
+///
+/// async fn save<A>(journal: Journal, history: fn(&A, &Request<u32, u32>) -> History)
+///     -> StoreResult<Committed<u32>>
+/// where A: Aggregate<Event = Request<u32, u32>> + Send + Sync + 'static {
+///     let booking = Request { key: 1, expected_revision: 0, input: 2 };
+///     let mut writer = DurableCommand::WaitForCommitOrReportUnknown.open::<A>(journal);
+///     let saved = writer.commit(&booking, history).await?;
+///     assert_eq!(writer.commit(&booking, history).await?, saved);
+///     Ok(saved)
+/// }
+/// ```
+///
 /// ```compile_fail,E0061
 /// use chrono_app_runtime::commands::*;
 /// fn rejected<A: chrono_kameo_es::Aggregate + Send + Sync + 'static>(journal: chrono_kameo_es::Journal) where A::Event: Send {
@@ -149,6 +193,24 @@ impl<A: Aggregate + Send + Sync + 'static> DurableWriter<A> {
 
 /// One job document per scoped operation. The result and the fencing check
 /// share a single MongoDB write. This cannot fence an unrelated external API.
+///
+/// ```no_run
+/// use chrono_app_runtime::commands::ExclusiveJob;
+/// use chrono_kameo_es::StoreResult;
+/// use mongodb::{Database, bson::doc};
+/// use std::num::NonZeroU32;
+///
+/// async fn publish(db: &Database) -> StoreResult<bool> {
+///     let job = ExclusiveJob::PauseWritesOnLostOwnership {
+///         lease_ms: NonZeroU32::new(30_000).ok_or("invalid lease")?,
+///     };
+///     let Some(lease) = job.acquire(db, "jobs", "tenant/1/report/7").await? else {
+///         return Ok(false);
+///     };
+///     lease.publish(doc! { "seats": 2 }).await
+/// }
+/// ```
+///
 /// ```compile_fail,E0061
 /// use chrono_app_runtime::commands::*;
 /// async fn rejected(db: &mongodb::Database) {

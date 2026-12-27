@@ -93,6 +93,28 @@ pub enum Evidence {
     },
 }
 
+/// One durable operation per (scope, key). A dispatch with a lost reply stays
+/// unknown. Let a due worker look up the same step before considering a resend.
+///
+/// ```no_run
+/// use chrono_app_runtime::workflow::{Effect, Evidence, Phase, Progress, RecoverableWorkflow, WorkflowTradeoff};
+/// use std::num::{NonZeroU16, NonZeroU32};
+///
+/// async fn recover(db: &mongodb::Database, lookup: impl AsyncFnOnce(&Progress) -> Evidence)
+///     -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+///     let run = RecoverableWorkflow::new(db, "tenant/provider",
+///         WorkflowTradeoff::PauseUntilReconciled {
+///             timeout_ms: NonZeroU32::new(500).ok_or("invalid timeout")?, max_retries: 0,
+///         }).await?;
+///     let key = "report/7";
+///     let record = run.register(key, "immutable-plan-v1", NonZeroU16::MIN).await?;
+///     if record.phase == Phase::Unknown {
+///         let current = run.drive(key, async |_| Effect::Unknown, lookup).await?;
+///         return Ok(current.phase == Phase::Completed);
+///     }
+///     Ok(record.phase == Phase::Completed)
+/// }
+/// ```
 pub struct RecoverableWorkflow {
     records: Collection<Progress>,
     quotas: Collection<Document>,

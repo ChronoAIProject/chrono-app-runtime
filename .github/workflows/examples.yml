@@ -7,6 +7,7 @@ on:
       - Cargo.lock
       - src/**
       - examples/**
+      - tests/storage/**
       - .github/workflows/examples.yml
       - .github/workflows/release.yml
   workflow_call:
@@ -62,6 +63,10 @@ jobs:
         run: |
           cargo run --release --locked --all-features --example refresh -- reject-expired
           cargo run --release --locked --all-features --example periodic
+          cargo run --release --locked --all-features --example durable_command
+          cargo run --release --locked --all-features --example queued_command
+          cargo run --release --locked --all-features --example exclusive_job
+          cargo run --release --locked --all-features --example recoverable_workflow
           cargo run --release --locked --all-features --example commands
           cargo run --release --locked --all-features --example workflow
           cargo test --release --locked --all-features --example commands --example workflow -- --ignored --test-threads=1 --nocapture

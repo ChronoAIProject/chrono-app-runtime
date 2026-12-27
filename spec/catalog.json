@@ -31,8 +31,11 @@
     {
       "id": "runtime/runnable-examples",
       "title": "Exercise all six choices from the library checkout",
-      "behavior": "Rust developers can run four standalone examples and reproduce the storage failure and recovery cases with disposable services.",
+      "behavior": "Developers can follow one of six typed calls from its Rustdoc example to a runnable program and use the separate storage rehearsals to exercise faults or measure capacity.",
       "acceptance": [
+        "Run refresh, periodic, durable_command, queued_command, exclusive_job and recoverable_workflow independently. Keep the four original entry points and their results.",
+        "Use the same reservation for a saved revision and a queued message ID. Reject either receipt in place of the other at compile time, in addition to the twelve strategy errors.",
+        "Use no external services for local views, Redis alone for admission and MongoDB alone for the other three storage examples. Confirm saved jobs and workflow receipts by reading MongoDB.",
         "Reject ambiguous refresh arguments before I/O. Publish a local snapshot without readers and join the actor on shutdown.",
         "Observe admission and commit separately, recover pending messages, reject unsafe writes, and fence publications after lease expiry.",
         "Exercise lost replies and unfinished workflow steps against MongoDB server time. Measure contention and recovery in release mode.",

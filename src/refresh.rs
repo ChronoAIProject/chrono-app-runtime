@@ -19,6 +19,24 @@ pub enum RefreshTradeoff {
 /// Cancellation releases the fetch slot but preserves the attempt timestamp.
 /// No background work is started.
 ///
+/// Share one instance per data source and access scope. Concurrent misses wait
+/// and recheck. When the old value is unsafe, reject it even during cooldown.
+///
+/// ```
+/// use chrono_app_runtime::refresh::{OnDemandRefresh, RefreshTradeoff};
+/// use std::time::Duration;
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<(), &'static str> {
+/// let cache = OnDemandRefresh::new(RefreshTradeoff::RejectExpired);
+/// let fresh = |_: &u64, age| age < Duration::from_secs(30);
+/// let price = cache.get_or_refresh(fresh, |_| true, async { Ok(42) }, "cooldown").await?;
+/// let hit = cache.get_or_refresh(fresh, |_| false, async { Err("offline") }, "cooldown").await?;
+/// assert_eq!((*price, *hit), (42, 42));
+/// # Ok(())
+/// # }
+/// ```
+///
 /// ```compile_fail,E0061
 /// use chrono_app_runtime::refresh::OnDemandRefresh;
 /// let cache = OnDemandRefresh::<u64>::new();

@@ -19,6 +19,34 @@
 | 多个副本只发布一份结果 | [`ExclusiveJob`](src/commands.rs) · `commands` | 只有当前持有者能在租约文档中发布。失去租约立即停写，接管可能需要等待。 |
 | 中断后继续按顺序执行外部操作 | [`RecoverableWorkflow`](src/workflow.rs) · `workflow` | MongoDB 保存进度。回执丢失时要查证结果，证据不足可能一直暂停。 |
 
+## 单独运行一种选择
+
+在干净的库检出根目录使用 Rust 1.97.0，按需选一条命令。Cargo 特性决定编译哪些模块，服务一栏列出运行时实际需要的存储。无需启动应用或 Web 服务。
+
+| 示例 | 服务 | 成功输出 | 失败后怎么办 |
+|---|---|---|---|
+| [按需刷新](examples/refresh.rs) | 无 | `fresh value = 42` | 先修正缺失、冲突、未知或年龄上限为零的参数。示例中正常时效为 30 秒，选 `max-age-ms=35000` 允许失败后使用总年龄不超过 35 秒的旧值。 |
+| [定时快照](examples/periodic.rs) | 无 | `background=9 requests=0 first_read=9`，随后 `actor stopped` | 检查年龄和 `stale` 标记，等待下一次成功加载，或停止执行者。 |
+| [同步提交](examples/durable_command.rs) | MongoDB | `saved revision=1 retry=1` | 按原业务键和输入对账。缺少前序事件就等待。 |
+| [异步入队](examples/queued_command.rs) | Redis | `accepted id=<ID> committed=unknown` | 先核对原业务键。若无法验证刷盘，保留同步路径。 |
+| [独占发布](examples/exclusive_job.rs) | MongoDB | `previous_owner=rejected published_seats=2` | 失去租约就停写，回执丢失就读原任务文档。 |
+| [可恢复工作流](examples/recoverable_workflow.rs) | MongoDB | `unknown -> completed sends=1 receipts=1` | 按操作和步骤向服务商查证。没有证据时保留未知。 |
+
+只用可销毁的实例。MongoDB 示例设置 `TEST_MONGODB_URI`，需允许创建索引、删除独立测试数据库。Redis 示例设置 `TEST_REDIS_URL`，使用支持 Streams、`CONFIG GET` 和 `WAITAOF` 的 Redis 7.2 或更高版本，开启 AOF 并配置 `noeviction`。示例拒绝跳过 TLS 校验的连接和 `TEST_REDIS_CA_FILE`。成功后程序清理自己的测试数据，以状态码 0 退出。若中途终止，先留存输出，检查后再销毁专用实例。
+
+```sh
+cargo run --locked --example refresh -- reject-expired
+cargo run --locked --features periodic --example periodic
+cargo run --locked --features commands --example durable_command
+cargo run --locked --features commands --example queued_command
+cargo run --locked --features commands --example exclusive_job
+cargo run --locked --features workflow --example recoverable_workflow
+```
+
+两条命令使用[同一笔预约](examples/support/booking.rs)。租户 1 在版本 0 用请求 1 预订资源 4 的两个座位。同步写入等日志确认，重试仍找回版本 1。入队示例没有启动消费者，ID 只能证明 Redis 本机刷盘，查询视图还可能落后。演示结束就删除这条合成流。真实业务中应保留请求，直到所有必要消费者都能恢复。
+
+Rust 在调用处检查策略类型，区分 `Accepted` 和 `Committed`。即使枚举只有一种选择，调用者也要明确写出取舍。启动时验证访问权限、持久化和时间预算。业务方负责授权、键的作用域、历史保留和外部幂等。MongoDB 的单文档条件发布无法阻止外部接口被调用两次。
+
 ## 运行一次刷新
 
 使用 Rust 1.97 或更高版本。在新的二进制项目中，将以下依赖写入 `Cargo.toml`。库默认只依赖 Tokio，运行本例无需启动其他服务。
@@ -80,33 +108,24 @@ async fn main() -> Result<(), &'static str> {
 
 启动时和定时扫描时调用 `run.due().await?`，限制并发数，对每个到期的键调用 `run.drive(key, send, probe).await?`。每次最多发起一次外部调用。向服务商提供的幂等键包含作用域、业务键和从零开始的步骤序号。遇到 `Unknown` 先做只读查询。重发前先核对剩余预算，再确认原操作已经停止且未生效，或服务商的去重保护足以覆盖整个重试过程。只有 `Phase::Completed` 代表全部完成。`Exhausted` 时保留已有回执。
 
-## 运行四个示例
+## 组合演练、故障与容量复验
 
-在本仓根目录使用 Rust 1.97.0。`cargo test --locked` 检查默认构建。`cargo test --locked --all-features` 还会检查快照合并、命令判断和不合法取舍的编译失败用例。两条命令都会跳过真实存储测试。
+`cargo test --locked` 验证默认构建。`cargo test --locked --all-features` 还会检查快照合并、策略与回执的类型约束和 Rustdoc 示例。涉及存储的文档片段只做编译验证，实际回执可用上面的独立程序核对。
 
-前两条示例命令不需要外部服务。后两条请使用**可销毁的本地实例**。两者都要设置 `TEST_MONGODB_URI`，命令示例还需要 `TEST_REDIS_URL`。MongoDB 需允许创建索引、执行 `collMod` 和删除测试数据库。专用 Redis 需支持 Streams、`CONFIG GET` 和 `WAITAOF`，开启 AOF，配置 `appendfsync always` 和 `noeviction`。命令示例会拒绝跳过 TLS 证书校验的连接和 `TEST_REDIS_CA_FILE`。
+原[命令组合演练](tests/storage/commands.rs)需要两种存储，输出 `handoff accepted=<ID> committed=1 rollback=1 pending=0`。原[工作流演练](tests/storage/workflow.rs)只需 MongoDB，要求允许在独立测试库中执行 `collMod`。预期输出 `key=batch phase=Completed attempts=3 receipts=2`，进度写入失败与任务取消后恢复均显示 `effects=1`。时间判断以 MongoDB 服务器为准。
 
 ```sh
-cargo run --locked --example refresh -- reject-expired
-cargo run --locked --features periodic --example periodic
 cargo run --locked --features commands --example commands
 cargo run --locked --features workflow --example workflow
 ```
 
-| 程序 | 预期结果 |
-|---|---|
-| [按需刷新](examples/refresh.rs) | 打印 `fresh value = 42`。换成 `max-age-ms=5000` 可允许限时回退。参数缺失、冲突、未知或年龄上限为零都会在加载前失败。 |
-| [定时快照](examples/periodic.rs) | 最后一个订阅者离开后，时钟触发加载。程序输出 `background=9 requests=0 first_read=9` 和 `actor stopped`。 |
-| [命令](examples/commands.rs) | 输出 `handoff accepted=<ID> committed=1 rollback=1 pending=0`。消息 ID 确认 Redis 本机刷盘，版本 1 由日志提交确认。示例也会验证租约过期的持有者无法发布。 |
-| [工作流](examples/workflow.rs) | 输出 `key=batch phase=Completed attempts=3 receipts=2`。进度写入失败与任务取消后恢复均显示 `effects=1`。截止时间按 MongoDB 服务器时间判断。 |
-
-复验[故障](examples/commands/faults.rs)和[负载](examples/commands/load.rs)还要两个隔离 Redis 地址。`TEST_REDIS_NO_AOF_URL` 指向关闭 AOF 的实例，`TEST_REDIS_DENIED_URL` 指向开启 AOF、使用 `noeviction` 且 `maxmemory 1`（1 字节）的实例。这些配置专门用于模拟确认失败，切勿用于共享实例。
+使用专用实例运行全部 7 个真实存储用例，正常 Redis 设置 `appendfsync always`。[故障测试](tests/storage/faults.rs)还需两个实例。`TEST_REDIS_NO_AOF_URL` 关闭 AOF，`TEST_REDIS_DENIED_URL` 开启 AOF、使用 `noeviction` 并设置 `maxmemory 1`（1 字节）。这些设置会故意阻止确认。关闭 AOF 后流里仍可能有记录，内存不足拒写时没有记录，两者均不能确认受理。
 
 ```sh
 cargo test --release --locked --all-features --example commands --example workflow -- --ignored --test-threads=1 --nocapture
 ```
 
-使用优化构建才能覆盖故障和并发争用。应有 7 个用例通过，包括消息接管和工作流核对。用相同负载比较预热后的微秒级延迟。四个程序成功后自行退出，状态码为 0。存储用例成功后会删除临时键和数据库。若中断，先保留输出，核验后销毁专用实例。[存储工作流](.github/workflows/examples.yml) 会验证受影响的 PR，并在发布前用只读任务检查推送的确切提交。
+需要单独复验时，在命令末尾加 `faults::` 运行故障场景，或加 `load::` 测量[队列与写入争用](tests/storage/load.rs)，或加 `reconciliation::` 测量[工作流恢复](tests/storage/reconciliation.rs)。保留优化构建，排除预热轮，在相同负载下比较微秒级耗时。[存储工作流](.github/workflows/examples.yml) 会验证受影响的 PR，并在发布前检查推送的确切提交。
 
 ## 升级、停止和回退
 
@@ -117,7 +136,7 @@ cargo test --release --locked --all-features --example commands --example workfl
 
 ## GitHub 版本发布
 
-[发布工作流](.github/workflows/release.yml) 使用受检提交中的包版本。默认分支 `dev` 通过 `check / push` 后发布测试版，例如 `v0.1.1-alpha.7`。后缀取自来源检查的运行编号，重跑时沿用原标签。`main` 的推送检查通过后发布正式版，例如 `v0.1.1`。在依赖里指定确切标签，用 `Cargo.lock` 核对实际提交。发布目标只有 [GitHub Releases](https://github.com/ChronoAIProject/chrono-app-runtime/releases)。
+[发布工作流](.github/workflows/release.yml) 使用受检提交中的包版本。默认分支 `dev` 通过 `check / push` 和存储示例检查后发布测试版，例如 `v0.1.1-alpha.7`。后缀取自来源检查的运行编号，重跑时沿用原标签。`main` 通过同样的检查后发布正式版，例如 `v0.1.1`。在依赖里指定确切标签，用 `Cargo.lock` 核对实际提交。发布目标只有 [GitHub Releases](https://github.com/ChronoAIProject/chrono-app-runtime/releases)。
 
 开始新一轮发布时，在 `dev` 上把 `[package].version` 调到更高的三段数字版本，同步更新 `Cargo.lock` 中的包版本。正式标签一旦存在，该版本就停止生成测试版。工作流会跳过已被更新提交取代的推送，核验原始检查及其执行次数，拒绝移动已有标签。发布中断时，重跑该次检查触发的 Release 工作流。已有标签若指向同一提交，可沿用它补发缺失的版本。在本地运行 `sh tests/release.sh` 可通过模拟 GitHub 调用验证发布逻辑。
 

@@ -109,6 +109,29 @@ impl<T: Send + Sync + 'static> PeriodicSnapshot<T> {
     /// Keep side effects and durable writes out of the loader.
     ///
     /// Snapshot consumers explicitly accept skipping intermediate versions.
+    ///
+    /// ```
+    /// use chrono_app_runtime::periodic::{Audience, Completion, PeriodicSnapshot, PeriodicTradeoff};
+    /// use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let board = PeriodicSnapshot::start(
+    ///     Duration::from_millis(100),
+    ///     PeriodicTradeoff::SkipIntermediateWithin(Duration::from_secs(5)),
+    ///     Audience::Always,
+    ///     || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
+    ///     |_| async { Some((7, 42)) },
+    /// )?;
+    /// let mut events = board.subscribe().ok_or("actor stopped")?;
+    /// tokio::time::timeout(Duration::from_secs(3),
+    ///     events.wait_for(|event| *event == Completion::Published(7))).await??;
+    /// assert_eq!(board.read().await.map_err(|_| "view unavailable")?.snapshot.value, 42);
+    /// board.shutdown().await;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
     /// ```compile_fail,E0061
     /// use chrono_app_runtime::periodic::{PeriodicSnapshot, Audience};
     /// use std::time::Duration;
