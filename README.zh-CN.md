@@ -80,6 +80,34 @@ async fn main() -> Result<(), &'static str> {
 
 启动时和定时扫描时调用 `run.due().await?`，限制并发数，对每个到期的键调用 `run.drive(key, send, probe).await?`。每次最多发起一次外部调用。向服务商提供的幂等键包含作用域、业务键和从零开始的步骤序号。遇到 `Unknown` 先做只读查询。重发前先核对剩余预算，再确认原操作已经停止且未生效，或服务商的去重保护足以覆盖整个重试过程。只有 `Phase::Completed` 代表全部完成。`Exhausted` 时保留已有回执。
 
+## 运行四个示例
+
+在本仓根目录使用 Rust 1.97.0。`cargo test --locked` 检查默认构建。`cargo test --locked --all-features` 还会检查快照合并、命令判断和不合法取舍的编译失败用例。两条命令都会跳过真实存储测试。
+
+前两条示例命令不需要外部服务。后两条请使用**可销毁的本地实例**。两者都要设置 `TEST_MONGODB_URI`，命令示例还需要 `TEST_REDIS_URL`。MongoDB 需允许创建索引、执行 `collMod` 和删除测试数据库。专用 Redis 需支持 Streams、`CONFIG GET` 和 `WAITAOF`，开启 AOF，配置 `appendfsync always` 和 `noeviction`。命令示例会拒绝跳过 TLS 证书校验的连接和 `TEST_REDIS_CA_FILE`。
+
+```sh
+cargo run --locked --example refresh -- reject-expired
+cargo run --locked --features periodic --example periodic
+cargo run --locked --features commands --example commands
+cargo run --locked --features workflow --example workflow
+```
+
+| 程序 | 预期结果 |
+|---|---|
+| [按需刷新](examples/refresh.rs) | 打印 `fresh value = 42`。换成 `max-age-ms=5000` 可允许限时回退。参数缺失、冲突、未知或年龄上限为零都会在加载前失败。 |
+| [定时快照](examples/periodic.rs) | 最后一个订阅者离开后，时钟触发加载。程序输出 `background=9 requests=0 first_read=9` 和 `actor stopped`。 |
+| [命令](examples/commands.rs) | 输出 `handoff accepted=<ID> committed=1 rollback=1 pending=0`。消息 ID 确认 Redis 本机刷盘，版本 1 由日志提交确认。示例也会验证租约过期的持有者无法发布。 |
+| [工作流](examples/workflow.rs) | 输出 `key=batch phase=Completed attempts=3 receipts=2`。进度写入失败与任务取消后恢复均显示 `effects=1`。截止时间按 MongoDB 服务器时间判断。 |
+
+复验[故障](examples/commands/faults.rs)和[负载](examples/commands/load.rs)还要两个隔离 Redis 地址。`TEST_REDIS_NO_AOF_URL` 指向关闭 AOF 的实例，`TEST_REDIS_DENIED_URL` 指向开启 AOF、使用 `noeviction` 且 `maxmemory 1`（1 字节）的实例。这些配置专门用于模拟确认失败，切勿用于共享实例。
+
+```sh
+cargo test --release --locked --all-features --example commands --example workflow -- --ignored --test-threads=1 --nocapture
+```
+
+使用优化构建才能覆盖故障和并发争用。应有 7 个用例通过，包括消息接管和工作流核对。用相同负载比较预热后的微秒级延迟。四个程序成功后自行退出，状态码为 0。存储用例成功后会删除临时键和数据库。若中断，先保留输出，核验后销毁专用实例。[存储工作流](.github/workflows/examples.yml) 会验证受影响的 PR，并在发布前用只读任务检查推送的确切提交。
+
 ## 升级、停止和回退
 
 1. 旧应用可以一直沿用现有依赖。开始接入时每次只改一个操作，保留原路径。升级前核对 Git 标签、`Cargo.lock` 中的实际提交、特性变化和数据兼容性。即使版本号相同，Cargo 也会区分不同包来源的类型。

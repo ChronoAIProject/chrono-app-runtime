@@ -1,0 +1,67 @@
+name: Runtime examples
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - src/**
+      - examples/**
+      - .github/workflows/examples.yml
+      - .github/workflows/release.yml
+  workflow_call:
+    inputs:
+      candidate:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  stores:
+    name: Redis and MongoDB examples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      mongodb:
+        image: mongo:7.0.34
+        ports: [27017/tcp]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 5s --health-retries 12 --health-timeout 3s
+      redis: &redis
+        image: redis:8.6.2-alpine
+        ports: [6379/tcp]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 12 --health-timeout 3s
+      volatile: *redis
+      denied: *redis
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - name: Prepare job-local Redis instances
+        run: |
+          docker exec "${{ job.services.redis.id }}" redis-cli -e CONFIG SET appendonly yes appendfsync always maxmemory-policy noeviction
+          docker exec "${{ job.services.denied.id }}" redis-cli -e CONFIG SET appendonly yes appendfsync always maxmemory-policy noeviction maxmemory 1
+      - name: Check the example targets
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-features --all-targets -- -D warnings
+      - name: Run the examples and exercise takeover, recovery and load
+        env:
+          TEST_MONGODB_URI: mongodb://127.0.0.1:${{ job.services.mongodb.ports['27017'] }}
+          TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/
+          TEST_REDIS_NO_AOF_URL: redis://127.0.0.1:${{ job.services.volatile.ports['6379'] }}/
+          TEST_REDIS_DENIED_URL: redis://127.0.0.1:${{ job.services.denied.ports['6379'] }}/
+        run: |
+          cargo run --release --locked --all-features --example refresh -- reject-expired
+          cargo run --release --locked --all-features --example periodic
+          cargo run --release --locked --all-features --example commands
+          cargo run --release --locked --all-features --example workflow
+          cargo test --release --locked --all-features --example commands --example workflow -- --ignored --test-threads=1 --nocapture

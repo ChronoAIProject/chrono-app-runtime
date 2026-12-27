@@ -8,7 +8,7 @@ on:
 permissions: {}
 
 jobs:
-  release:
+  examples:
     if: >-
       github.repository == 'ChronoAIProject/chrono-app-runtime' &&
       github.event.repository.default_branch == 'dev' &&
@@ -17,6 +17,14 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/file-checks.yml' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.repository.full_name == github.repository
+    permissions:
+      contents: read
+    uses: ./.github/workflows/examples.yml
+    with:
+      candidate: ${{ github.event.workflow_run.head_sha }}
+  release:
+    needs: examples
+    if: needs.examples.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
