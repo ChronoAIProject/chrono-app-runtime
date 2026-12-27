@@ -31,9 +31,11 @@ pub type WorkResult = Result<(), WorkError>;
 type Job = Pin<Box<dyn Future<Output = WorkResult> + Send>>;
 type Launch = Box<dyn FnOnce(Worker) -> Job + Send>;
 
+type Resolve = Box<dyn FnOnce(&App) -> Result<Launch, WorkError> + Send>;
+
 struct Task {
     name: &'static str,
-    resolve: Box<dyn FnOnce(&App) -> Result<Launch, WorkError> + Send>,
+    resolve: Resolve,
 }
 
 #[derive(Clone)]
