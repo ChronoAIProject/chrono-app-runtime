@@ -49,12 +49,14 @@ Rust checks the strategy at each call and distinguishes `Accepted` from `Committ
 
 ## Run a refresh
 
-Use Rust 1.97 or later. In a new binary project, put these dependencies in `Cargo.toml`. The default library uses only Tokio. This example needs no running services. The pinned commit is the source of [v0.1.1-alpha.11](https://github.com/ChronoAIProject/chrono-app-runtime/releases/tag/v0.1.1-alpha.11). If you already depend on this library, keep your application’s verified revision and enable features on that dependency.
+Use Rust 1.97 or later. From a clean checkout of the release you selected, create a consumer outside the checkout. The command pins the exact source you are reading. The default build uses only Tokio and needs no services. In an existing application, keep your verified revision and enable features on that dependency.
 
-```toml
-[dependencies]
-chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime.git", rev = "4249a863fe2283688123b0ec8ef816ef23430fd0" }
-tokio = { version = "1", features = ["macros", "rt"] }
+```sh
+revision=$(git rev-parse HEAD)
+cargo new --bin ../refresh-demo
+cd ../refresh-demo
+cargo add chrono-app-runtime --git https://github.com/ChronoAIProject/chrono-app-runtime --rev "$revision"
+cargo add tokio@1 --features macros,rt
 ```
 
 Put the following in `src/main.rs`. Run `cargo run`. The program prints `fresh value = 42` and exits with status 0.
@@ -84,7 +86,7 @@ With `RejectExpired`, a failed fetch or cooldown returns an error. If older data
 
 ## Enable one more feature
 
-Add, for example, `features = ["periodic"]` inside the `chrono-app-runtime` dependency above. Use the corresponding module under `chrono_app_runtime`. The calls below show which arguments your code supplies.
+Add, for example, `features = ["periodic"]` to the `chrono-app-runtime` entry in `Cargo.toml`. Use the corresponding module under `chrono_app_runtime`. The calls below show which arguments your code supplies.
 
 ### Periodic snapshots
 

@@ -49,12 +49,14 @@ Rust 在调用处检查策略类型，区分 `Accepted` 和 `Committed`。即使
 
 ## 运行一次刷新
 
-使用 Rust 1.97 或更高版本。在新的二进制项目中，将以下依赖写入 `Cargo.toml`。库默认只依赖 Tokio，运行本例无需启动其他服务。这里固定 [v0.1.1-alpha.11](https://github.com/ChronoAIProject/chrono-app-runtime/releases/tag/v0.1.1-alpha.11) 对应的源码提交。已经接入的应用沿用自己验证过的版本，在原依赖上启用所需功能。
+使用 Rust 1.97 或更高版本。在所选发布版本的干净检出根目录执行以下命令，在仓库外新建应用并固定当前源码提交。默认构建只依赖 Tokio，无需其他服务。已有应用沿用自己验证过的版本，在原依赖上启用所需功能。
 
-```toml
-[dependencies]
-chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime.git", rev = "4249a863fe2283688123b0ec8ef816ef23430fd0" }
-tokio = { version = "1", features = ["macros", "rt"] }
+```sh
+revision=$(git rev-parse HEAD)
+cargo new --bin ../refresh-demo
+cd ../refresh-demo
+cargo add chrono-app-runtime --git https://github.com/ChronoAIProject/chrono-app-runtime --rev "$revision"
+cargo add tokio@1 --features macros,rt
 ```
 
 将这段代码写入 `src/main.rs`，运行 `cargo run`。程序打印 `fresh value = 42`，以状态码 0 退出。
@@ -84,7 +86,7 @@ async fn main() -> Result<(), &'static str> {
 
 ## 按需启用其他特性
 
-例如，在上面的 `chrono-app-runtime` 依赖花括号内增加 `features = ["periodic"]`，从 `chrono_app_runtime` 下对应模块引入类型。以下调用列出每种选择需要提供的实参。
+例如，在 `Cargo.toml` 的 `chrono-app-runtime` 依赖花括号内增加 `features = ["periodic"]`，从 `chrono_app_runtime` 下对应模块引入类型。以下调用列出每种选择需要提供的实参。
 
 ### 定时快照
 
