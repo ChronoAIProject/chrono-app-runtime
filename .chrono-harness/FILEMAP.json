@@ -735,6 +735,16 @@
       "edges": []
     },
     {
+      "path": ".github/release.sh",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "runtime-input", "to": "file:.github/workflows/release.yml" },
+        { "kind": "runtime-input", "to": "file:tests/release.sh" }
+      ]
+    },
+    {
       "path": ".github/roadmap.cjs",
       "owner": "host",
       "surface": "product",
@@ -770,6 +780,22 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
+    },
+    {
+      "path": ".github/workflows/release.yml",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tests/release.sh",
+      "owner": "host",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "runtime-input", "to": "file:.github/workflows/release.yml" }
+      ]
     },
     {
       "path": "AGENTS.md",
@@ -825,6 +851,7 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
+        { "kind": "runtime-input", "to": "file:.github/release.sh" },
         {
           "kind": "runtime-input",
           "to": "project:app-runtime"
