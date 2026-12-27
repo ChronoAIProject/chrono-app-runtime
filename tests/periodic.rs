@@ -386,3 +386,14 @@ async fn measure_reads_while_a_refresh_is_stalled() {
     );
     f.board.shutdown().await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn waiting_for_shutdown_never_creates_snapshot_demand() {
+    let mut f = Fixture::new(Audience::WhileSubscribed);
+    let wait = f.board.wait_for_shutdown();
+    tokio::pin!(wait);
+    assert!(timeout(PERIOD * 2, &mut wait).await.is_err());
+    assert!(f.jobs.try_recv().is_err());
+    f.board.shutdown().await;
+    timeout(PERIOD, wait).await.unwrap();
+}

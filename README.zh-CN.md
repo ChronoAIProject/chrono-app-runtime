@@ -127,6 +127,16 @@ cargo test --release --locked --all-features --example commands --example workfl
 
 需要单独复验时，在命令末尾加 `faults::` 运行故障场景，或加 `load::` 测量[队列与写入争用](tests/storage/load.rs)，或加 `reconciliation::` 测量[工作流恢复](tests/storage/reconciliation.rs)。保留优化构建，排除预热轮，在相同负载下比较微秒级耗时。[存储工作流](.github/workflows/examples.yml) 会验证受影响的 PR，并在发布前检查推送的确切提交。
 
+## 在 Summer 中管理常驻任务
+
+应用有常驻工作时才启用 `summer`。按业务另选 `periodic`、`commands` 或 `workflow`，仍须传入原操作的取舍。[原生插件](src/summer.rs) 从指定的应用按类型取组件，不创建监听器或数据库连接。Summer 0.7.2 组合暂时固定 TOML 合并依赖为 0.3.11，待[上游修复](https://github.com/summer-rs/summer-rs/pull/260)发布后复核。
+
+1. 在 builder 上提供组件。同值类型的两份资源用不同的新类型区分。调用 `RuntimePlugin::new().task("reader", read).install(&mut builder)?` 后执行 `let app = builder.build().await?`。此时任务尚未启动。
+2. 用 `let mut running = Running::start(&app, startup, grace).await?` 等待就绪。任务接收组件和 `Worker`，完成初始化后调用 `let stop = worker.ready()`。快照可在第一次发布后释放订阅，同时等待 `board.wait_for_shutdown()` 与 `stop.cancelled()`，收到取消就停止并等待 actor 退出。消息消费者可先核对持久性和消费组，再把 `stop.cancelled()` 传给 `RedisStream::consume`。已经可以受理时，专用阻塞连接仍可能尚未建立。
+3. 同时等待 `running.failed()` 和宿主停止信号。任一触发就停止接收请求，保留原因，即使发生故障也要调用并等待 `running.shutdown()`。排空期限只计一次。超时会中断可取消的任务，未决效果仍需查证。不要分离任务或阻塞执行线程。丢弃句柄无法证明已排空。
+
+用 `cargo test --locked --features summer --test summer` 运行[启动、取消和回收测试](tests/summer.rs)。需要重启就重新构建应用。
+
 ## 升级、停止和回退
 
 1. 旧应用可以一直沿用现有依赖。开始接入时每次只改一个操作，保留原路径。升级前核对 Git 标签、`Cargo.lock` 中的实际提交、特性变化和数据兼容性。即使版本号相同，Cargo 也会区分不同包来源的类型。

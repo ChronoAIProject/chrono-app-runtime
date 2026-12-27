@@ -127,6 +127,16 @@ cargo test --release --locked --all-features --example commands --example workfl
 
 To isolate a scenario, append `faults::` for faults, `load::` for [queue and contention measurements](tests/storage/load.rs), or `reconciliation::` for [workflow measurements](tests/storage/reconciliation.rs). Keep release mode, exclude the warm-up round and compare microseconds under the same load. The [storage workflow](.github/workflows/examples.yml) checks affected pull requests and the exact push commit before publication.
 
+## Run supervised work with Summer
+
+Enable `summer` only if a Summer application has resident workers. Add `periodic`, `commands` or `workflow` for the actual operation. Each retains its required choice. The [native plugin](src/summer.rs) resolves typed components on the supplied app. It opens no sockets or databases. With Summer 0.7.2 the feature pins the TOML merge dependency to 0.3.11 until [the upstream fix](https://github.com/summer-rs/summer-rs/pull/260) ships.
+
+1. Supply typed resources on the builder. Wrap distinct resources of the same type in separate newtypes. Call `RuntimePlugin::new().task("reader", read).install(&mut builder)?`, then `let app = builder.build().await?`. Nothing has started.
+2. Call `let mut running = Running::start(&app, startup, grace).await?`. A worker takes its component and a `Worker`. After real initialization, use `let stop = worker.ready()`. A snapshot can wait for its first publication, release the subscription and select between `board.wait_for_shutdown()` and `stop.cancelled()`. Stop and join the board on cancellation. A stream consumer can check persistence and group availability and pass `stop.cancelled()` to `RedisStream::consume`. Admission readiness does not prove the dedicated blocking reader has connected.
+3. Monitor `running.failed()` alongside the host signal. Stop accepting traffic on either, preserve the cause and await `running.shutdown()` even after failure. The grace period starts once. A timeout aborts cooperative tasks and leaves uncertain effects for reconciliation. Avoid detached tasks and blocking callbacks. Dropping the handle gives no drain receipt.
+
+Run `cargo test --locked --features summer --test summer` for [startup, cancellation and rollback](tests/summer.rs). Rebuild the app to restart a consumed plan.
+
 ## Upgrade, stop and roll back
 
 1. Existing applications can retain their current dependencies until they opt in. Adopt one operation at a time. Keep the original path available. Review the Git tag, resolved commit in `Cargo.lock`, feature changes and data compatibility before each upgrade. Cargo treats types from different package sources as distinct even at the same version.

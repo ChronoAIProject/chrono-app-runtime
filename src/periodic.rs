@@ -198,6 +198,14 @@ impl<T: Send + Sync + 'static> PeriodicSnapshot<T> {
             .0
     }
 
+    /// Observe actor termination without becoming a snapshot subscriber.
+    /// An application supervising an always-on view can distinguish a stopped
+    /// actor from a failed load, which is retried in the next window.
+    // verus-boundary 59425558d391e7e36bc6a077a5542c7956552bc3e3ac93c208648b7faf99eb8a Waits for Kameo's shutdown notification without holding a watch receiver.
+    pub async fn wait_for_shutdown(&self) {
+        self.actor.wait_for_shutdown().await;
+    }
+
     /// Acknowledges recording the change. Publication can follow later.
     // verus-boundary 42061a0180e25848128836d868e4d29b0da564675c39623bf1aa36100e1493fb Forwards a change through Kameo and waits for the scheduling acknowledgment.
     pub async fn invalidate(&self, change: Change) -> Result<(), ReadError> {
