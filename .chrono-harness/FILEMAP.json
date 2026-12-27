@@ -1098,7 +1098,7 @@
       ]
     },
     {
-      "path": "examples/commands/faults.rs",
+      "path": "tests/storage/faults.rs",
       "owner": "app-runtime-tests",
       "surface": "test",
       "cost": "unmeasured",
@@ -1108,7 +1108,7 @@
       ]
     },
     {
-      "path": "examples/commands/load.rs",
+      "path": "tests/storage/load.rs",
       "owner": "app-runtime-tests",
       "surface": "test",
       "cost": "unmeasured",
@@ -1119,6 +1119,126 @@
     },
     {
       "path": "examples/workflow.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/durable_command.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/queued_command.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/exclusive_job.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/recoverable_workflow.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/support/booking.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/support/ledger.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/support/broker.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/support/database.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/support/clock.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/storage/commands.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/storage/workflow.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/storage/reconciliation.rs",
       "owner": "app-runtime-tests",
       "surface": "test",
       "cost": "unmeasured",
