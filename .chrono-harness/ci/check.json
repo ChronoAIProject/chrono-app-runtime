@@ -32,15 +32,10 @@
     "units": {
       "rust-proof-policy": {
         "tests": [
-          "test:rust-proof-policy-tests"
-        ],
-        "report_path": ".chrono-harness/state/rust-proof-policy/check.json"
-      },
-      "runtime": {
-        "tests": [
+          "test:rust-proof-policy-tests",
           "test:app-runtime-tests"
         ],
-        "report_path": ".chrono-harness/state/runtime/check.json"
+        "report_path": ".chrono-harness/state/rust-proof-policy/check.json"
       }
     },
     "shared_operations": {},
