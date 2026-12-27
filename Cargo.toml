@@ -9,6 +9,7 @@ repository = "https://github.com/ChronoAIProject/chrono-app-runtime"
 
 [features]
 default = []
+summer = ["dep:summer", "dep:serde-toml-merge", "tokio/rt", "tokio/macros"]
 periodic = ["dep:kameo", "dep:futures-util"]
 workflow = ["dep:mongodb", "dep:serde"]
 commands = ["dep:chrono-kameo-es", "dep:mongodb", "dep:serde"]
@@ -17,6 +18,9 @@ commands = ["dep:chrono-kameo-es", "dep:mongodb", "dep:serde"]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
 
 [dependencies]
+summer = { version = "0.7.2", optional = true }
+# Until summer-rs/summer-rs#260 ships, 0.3.12 mixes incompatible TOML types.
+serde-toml-merge = { version = "=0.3.11", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
 tokio = { version = "1", features = ["sync", "time"] }
 kameo = { version = "0.22", default-features = false, features = ["macros"], optional = true }
@@ -29,6 +33,11 @@ kameo = { version = "0.22", default-features = false, features = ["macros"] }
 redis = { version = "1", default-features = false, features = ["connection-manager", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 serde_json = "1"
 tokio = { version = "1", features = ["test-util", "io-util", "net", "rt-multi-thread", "macros"] }
+
+[[test]]
+name = "summer"
+path = "tests/summer.rs"
+required-features = ["summer"]
 
 [[test]]
 path = "tests/periodic.rs"
@@ -52,4 +61,20 @@ required-features = ["commands"]
 [[example]]
 name = "workflow"
 test = true
+required-features = ["workflow"]
+
+[[example]]
+name = "durable_command"
+required-features = ["commands"]
+
+[[example]]
+name = "queued_command"
+required-features = ["commands"]
+
+[[example]]
+name = "exclusive_job"
+required-features = ["commands"]
+
+[[example]]
+name = "recoverable_workflow"
 required-features = ["workflow"]

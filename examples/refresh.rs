@@ -1,4 +1,4 @@
-//! Run with the explicit argument reject-expired or max-age-ms=5000.
+//! Run with the explicit argument reject-expired or max-age-ms=35000.
 //! Validate all options before allocating a cache or polling a fetch.
 use chrono_app_runtime::refresh::{OnDemandRefresh, RefreshTradeoff};
 use std::{num::NonZeroU64, time::Duration};
