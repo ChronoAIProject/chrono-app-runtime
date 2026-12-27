@@ -17,6 +17,18 @@
       "requires": []
     },
     {
+      "id": "runtime/summer",
+      "title": "Start declared work explicitly in a built Summer application",
+      "behavior": "An optional plugin injects typed resources into supervised workers. The host owns the shutdown signal and decides when to accept requests.",
+      "acceptance": [
+        "Check component presence and unique task names before starting any worker. A plan is local to one App and starts at most once.",
+        "Await explicit readiness. On failed or timed out startup stop and join work already started. Surface unexpected exits, panics and stop timeouts.",
+        "Notify before draining. Normal shutdown joins in-flight work. A deadline aborts remaining tasks and reports incomplete drainage.",
+        "Prove lifecycle decisions with strict Verus. Exercise Summer and Tokio operations with real components and cancellation."
+      ],
+      "requires": ["runtime/explicit-contracts"]
+    },
+    {
       "id": "runtime/runnable-examples",
       "title": "Exercise all six choices from the library checkout",
       "behavior": "Rust developers can run four standalone examples and reproduce the storage failure and recovery cases with disposable services.",
