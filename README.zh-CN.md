@@ -49,12 +49,14 @@ Rust 在调用处检查策略类型，区分 `Accepted` 和 `Committed`。即使
 
 ## 运行一次刷新
 
-使用 Rust 1.97 或更高版本。在新的二进制项目中，将以下依赖写入 `Cargo.toml`。库默认只依赖 Tokio，运行本例无需启动其他服务。
+使用 Rust 1.97 或更高版本。在所选发布版本的干净检出根目录执行以下命令，在仓库外新建应用并固定当前源码提交。默认构建只依赖 Tokio，无需其他服务。已有应用沿用自己验证过的版本，在原依赖上启用所需功能。
 
-```toml
-[dependencies]
-chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime.git", tag = "v0.1.0" }
-tokio = { version = "1", features = ["macros", "rt"] }
+```sh
+revision=$(git rev-parse HEAD)
+cargo new --bin ../refresh-demo
+cd ../refresh-demo
+cargo add chrono-app-runtime --git https://github.com/ChronoAIProject/chrono-app-runtime --rev "$revision"
+cargo add tokio@1 --features macros,rt
 ```
 
 将这段代码写入 `src/main.rs`，运行 `cargo run`。程序打印 `fresh value = 42`，以状态码 0 退出。
@@ -84,13 +86,13 @@ async fn main() -> Result<(), &'static str> {
 
 ## 按需启用其他特性
 
-例如，在上面的 `chrono-app-runtime` 依赖花括号内增加 `features = ["periodic"]`，从 `chrono_app_runtime` 下对应模块引入类型。以下调用列出每种选择需要提供的实参。
+例如，在 `Cargo.toml` 的 `chrono-app-runtime` 依赖花括号内增加 `features = ["periodic"]`，从 `chrono_app_runtime` 下对应模块引入类型。以下调用列出每种选择需要提供的实参。
 
 ### 定时快照
 
 调用 `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期必须是正整数毫秒，年龄上限必须大于零。提供 UTC 毫秒时钟和能安全取消的加载函数，在函数内设置 I/O 超时。成功返回 `Some((revision, complete_view))`，失败返回 `None`。选择 `Audience::WhileSubscribed` 时，为每位观察者保留一个 `board.subscribe()` 接收端。
 
-`board.invalidate(change).await` 确认已记下变更。等到 `Completion::Published(revision)` 才能确认本地发布。调用 `board.read().await`，检查 `stale` 标记或 `Cold`、`Expired`、`Stopped` 错误。即使只收到一个键的变更，加载也要返回可完整替换的视图。参见[定时快照测试](tests/periodic.rs)。
+`board.invalidate(change).await` 确认已记下变更。等到 `Completion::Published(revision)` 才能确认本地发布。成功重读同一版本也会重置本地发布年龄。要限制源数据的年龄，请保留采集时间，在读取和展示时核对。调用 `board.read().await`，检查 `stale` 标记或 `Cold`、`Expired`、`Stopped` 错误。即使只收到一个键的变更，加载也要返回可完整替换的视图。参见[定时快照测试](tests/periodic.rs)。
 
 ### 命令与独占发布
 
@@ -98,7 +100,7 @@ async fn main() -> Result<(), &'static str> {
 
 - **同步提交。** 每个聚合用 `DurableCommand::WaitForCommitOrReportUnknown.open(journal)` 打开一个写入端，调用 `writer.commit(&request, observe).await`。纯函数 `observe` 返回 `History`，给出当前版本。如果见过这个键，还要提供原始版本并说明输入是否相同。重试窗口内要保留这些历史。相同请求可找回 `Committed { key, revision }`，修改输入会冲突。缺少前序事件就等待，结果未知就按日志核对。
 - **异步入队。** 传入 `RedisStream`，调用 `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&stream, &request).await`。分别保存受理回执 `Accepted { key, message_id }` 和提交结果。若超时导致受理状态未知，用原业务键核对。调用方运行消费者，按原业务键提交，持久处理成功后才确认消息。查询视图的版本要另行核对。
-- **独占发布。** 为任务准备专用 MongoDB 集合、带作用域的键和 `NonZeroU32` 毫秒租期，调用 `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?`。拿到 `Some(lease)` 才继续，到期前调用 `lease.renew().await?` 续租。只有 `lease.publish(result).await?` 返回 `true` 才能确认发布。续租失败或匹配数为零就停写，回执丢失就查原记录。租约只保护当前文档，外部操作需要独立保护。
+- **独占发布。** 为任务准备专用 MongoDB 集合、带作用域的键和 `NonZeroU32` 毫秒租期，调用 `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?`。拿到 `Some(lease)` 才继续，允许续期时，在到期前调用 `lease.renew().await?`。若本次持有资格有硬性时限，就不要续租。只有 `lease.publish(result).await?` 返回 `true` 才能确认发布。续租失败或匹配数为零就停写，回执丢失就查原记录。租约只保护当前文档，外部操作需要独立保护。
 
 启用队列前，确认 Redis 版本至少为 7.2，支持 Streams，开启 AOF，使用 `noeviction`，有足够容量，并实测 `WAITAOF 1 0 3000`。本机刷盘后，故障转移能否恢复仍取决于部署配置。v0.7.0 的流客户端只接收 URL。始终开启证书校验。若 TLS 需要单独注入私有根证书，或无法确认刷盘，保留原处理路径。
 
@@ -106,7 +108,7 @@ async fn main() -> Result<(), &'static str> {
 
 调用 `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`，使用稳定的租户与服务商作用域、`NonZeroU32` 毫秒超时和整项操作共用的 `u16` 重试预算。用 `run.register(key, input_ref, steps).await?` 绑定不可变的输入与计划引用，步骤数类型为 `NonZeroU16`。
 
-启动时和定时扫描时调用 `run.due().await?`，限制并发数，对每个到期的键调用 `run.drive(key, send, probe).await?`。每次最多发起一次外部调用。向服务商提供的幂等键包含作用域、业务键和从零开始的步骤序号。遇到 `Unknown` 先做只读查询。重发前先核对剩余预算，再确认原操作已经停止且未生效，或服务商的去重保护足以覆盖整个重试过程。只有 `Phase::Completed` 代表全部完成。`Exhausted` 时保留已有回执。
+启动时和定时扫描时调用 `run.due().await?`，限制并发数，对每个到期的键调用 `run.drive(key, send, probe).await?`。每次最多发送一次。若先只读查证，服务商能在整个重试窗口内去重且仍有预算，同次调用还可发起发送。向服务商提供的幂等键包含作用域、业务键和从零开始的步骤序号。遇到 `Unknown` 先做只读查询。重发前先核对剩余预算，再确认原操作已经停止且未生效，或服务商的去重保护足以覆盖整个重试过程。只有 `Phase::Completed` 代表全部完成。`Exhausted` 时保留已有回执。
 
 ## 组合演练、故障与容量复验
 

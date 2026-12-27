@@ -49,12 +49,14 @@ Rust checks the strategy at each call and distinguishes `Accepted` from `Committ
 
 ## Run a refresh
 
-Use Rust 1.97 or later. In a new binary project, put these dependencies in `Cargo.toml`. The default library uses only Tokio. This example needs no running services.
+Use Rust 1.97 or later. From a clean checkout of the release you selected, create a consumer outside the checkout. The command pins the exact source you are reading. The default build uses only Tokio and needs no services. In an existing application, keep your verified revision and enable features on that dependency.
 
-```toml
-[dependencies]
-chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime.git", tag = "v0.1.0" }
-tokio = { version = "1", features = ["macros", "rt"] }
+```sh
+revision=$(git rev-parse HEAD)
+cargo new --bin ../refresh-demo
+cd ../refresh-demo
+cargo add chrono-app-runtime --git https://github.com/ChronoAIProject/chrono-app-runtime --rev "$revision"
+cargo add tokio@1 --features macros,rt
 ```
 
 Put the following in `src/main.rs`. Run `cargo run`. The program prints `fresh value = 42` and exits with status 0.
@@ -84,13 +86,13 @@ With `RejectExpired`, a failed fetch or cooldown returns an error. If older data
 
 ## Enable one more feature
 
-Add, for example, `features = ["periodic"]` inside the `chrono-app-runtime` dependency above. Use the corresponding module under `chrono_app_runtime`. The calls below show which arguments your code supplies.
+Add, for example, `features = ["periodic"]` to the `chrono-app-runtime` entry in `Cargo.toml`. Use the corresponding module under `chrono_app_runtime`. The calls below show which arguments your code supplies.
 
 ### Periodic snapshots
 
 Call `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`. Supply a positive whole-millisecond period, a positive age limit, a UTC millisecond clock and a cancellation-safe loader with an I/O timeout. Return `Some((revision, complete_view))` or `None` on failure. With `Audience::WhileSubscribed`, keep a `board.subscribe()` receiver for each viewer.
 
-`board.invalidate(change).await` acknowledges scheduling. Wait for `Completion::Published(revision)` to observe local publication. Check `board.read().await` for `stale`, `Cold`, `Expired` or `Stopped`. Even a key-specific invalidation needs a complete replacement view. See the [periodic tests](tests/periodic.rs).
+`board.invalidate(change).await` acknowledges scheduling. Wait for `Completion::Published(revision)` to observe local publication. A successful reload of the same revision resets local publication age. For a source age limit, retain the acquisition time in the view and enforce it on reads and display. Check `board.read().await` for `stale`, `Cold`, `Expired` or `Stopped`. Even a key-specific invalidation needs a complete replacement view. See the [periodic tests](tests/periodic.rs).
 
 ### Commands and exclusive publication
 
@@ -98,7 +100,7 @@ The `commands` feature uses [chrono-kameo-es v0.7.0](https://github.com/ChronoAI
 
 - **Commit.** Open `DurableCommand::WaitForCommitOrReportUnknown.open(journal)` once per aggregate. Call `writer.commit(&request, observe).await`. The pure `observe` function returns `History` with the current head. For a known key it also supplies the original revision and whether the payload matches. Keep that history for the retry window. An identical request recovers `Committed { key, revision }`. Changed input conflicts. Wait for a missing predecessor and reconcile an unknown result against the journal.
 - **Queue.** Call `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&stream, &request).await` with a `RedisStream`. Track `Accepted { key, message_id }` separately from the commit. If a timeout leaves admission unknown, reconcile by the original key. The host runs the consumer, commits by the original key and acknowledges only after durable processing. Check the projected revision separately.
-- **Publish.** Call `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?` with a dedicated MongoDB collection, scoped key and `NonZeroU32` lease duration. Proceed only with `Some(lease)`. Call `lease.renew().await?` before expiry. Only `lease.publish(result).await?` returning `true` confirms publication. Stop on a failed renewal or zero matches. Read the record after a lost reply. The lease protects this document alone. An external side effect needs its own protection.
+- **Publish.** Call `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?` with a dedicated MongoDB collection, scoped key and `NonZeroU32` lease duration. Proceed only with `Some(lease)`. Renew with `lease.renew().await?` before expiry only if allowed. A hard limit on ownership forbids extending it. Only `lease.publish(result).await?` returning `true` confirms publication. Stop on a failed renewal or zero matches. Read the record after a lost reply. The lease protects this document alone. An external side effect needs its own protection.
 
 Before queueing, verify Redis Streams, AOF, `noeviction`, capacity and `WAITAOF 1 0 3000` on Redis 7.2 or later. Local persistence leaves failover recovery dependent on deployment settings. The v0.7.0 stream client accepts only a URL. Keep certificate checks enabled. Stay on the existing path if TLS requires injecting a private root or the flush guarantee is unavailable.
 
@@ -106,7 +108,7 @@ Before queueing, verify Redis Streams, AOF, `noeviction`, capacity and `WAITAOF 
 
 Call `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?` with a stable tenant and provider scope, a `NonZeroU32` timeout and a `u16` retry budget for the whole operation. Bind an immutable input and plan reference using `run.register(key, input_ref, steps).await?` with `NonZeroU16` steps.
 
-Scan `run.due().await?` on startup and on a schedule. Call `run.drive(key, send, probe).await?` for each due key with bounded concurrency. Each call sends at most once. Use the scope, key and zero-based step as the provider's idempotency key. For `Unknown`, use a read-only probe. Check the retry budget first. Resend only if the earlier request stopped without effect or the provider guarantees deduplication throughout the retry. Only `Phase::Completed` confirms all steps. Preserve receipts on `Exhausted`.
+Scan `run.due().await?` on startup and on a schedule. Call `run.drive(key, send, probe).await?` for each due key with bounded concurrency. Each call sends at most once. A read-only probe can precede a send in that same call if the provider's deduplication window covers the retry and budget remains. Use the scope, key and zero-based step as the provider's idempotency key. For `Unknown`, use a read-only probe. Check the retry budget first. Resend only if the earlier request stopped without effect or the provider guarantees deduplication throughout the retry. Only `Phase::Completed` confirms all steps. Preserve receipts on `Exhausted`.
 
 ## Rehearse handoff, failure and recovery
 
