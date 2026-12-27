@@ -35,6 +35,12 @@
           "test:rust-proof-policy-tests"
         ],
         "report_path": ".chrono-harness/state/rust-proof-policy/check.json"
+      },
+      "runtime": {
+        "tests": [
+          "test:app-runtime-tests"
+        ],
+        "report_path": ".chrono-harness/state/runtime/check.json"
       }
     },
     "shared_operations": {},

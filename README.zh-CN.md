@@ -1,36 +1,92 @@
-# Chrono Harness 仓库起点
+# chrono-app-runtime
 
-跨库维护需要选用支持 `--scope` 的 Worktree 安装器和定时程序。在可信主检出运行 `CHRONO_WORKTREE_SCOPE=/absolute/scope.json mise run harness-setup`。范围文件由本机维护人员保管。首次安装未指定范围时只维护当前克隆。
+[English](README.md) · [Cargo 特性](Cargo.toml) · [公开模块](src/lib.rs)
 
-先用 `{"schema":"chrono-worktree-scope/v1","roots":["/work/projects"],"owners":[]}` 替换示例路径做只读盘点。要授权维护，请[逐一登记可信主检出](https://github.com/chrono-harness/chrono-harness-worktree#readme)，并将关联树所在位置纳入范围。核对 `maintenance_scope`、错误和各仓原始回执。更改范围或退回单仓前先卸载已有服务。
+这个 Rust 库支持按需刷新、定时快照、同步提交、异步入队、独占发布和工作流恢复。引入库不会启动后台任务。调用方负责提供 Tokio 运行时、数据源、授权和业务规则。
 
-[English](README.md)
+## 先选调用成功时能确认的结果
 
-点击 GitHub 的 **Use this template → Create a new repository**，创建并克隆你的仓库。安装 mise 后，在仓库根目录执行以下命令。
+**现在能向用户承诺什么？** 拿到消息 ID 可以显示“已受理”，拿到提交版本才可以显示“已保存”。此时查询端仍可能读到旧版本。如果数据库的一次条件更新已能满足要求，直接使用即可。
 
-```sh
-mise trust
-mise run harness-setup
+设计每个操作时写清业务键和作用域、必须保证的结果、能接受的代价，以及丢失回执时如何处理。在调用处传入对应枚举。如果可选方案的代价都不能接受，先澄清需求。
+
+| 需要的结果 | 入口与 Cargo 特性 | 代价与故障处理 |
+|---|---|---|
+| 有请求时才读取 | [`OnDemandRefresh`](src/refresh.rs) · 默认 | 同一实例每次只允许一个请求加载。其他请求可能等待，冷却期内可能返回错误。 |
+| 定时更新本地视图 | [`PeriodicSnapshot`](src/periodic.rs) · `periodic` | 每个副本可独立加载，允许跳过中间版本。加载失败时保留上次成功发布的时间。 |
+| 确认修改已保存 | [`DurableCommand`](src/commands.rs) · `commands` | 等待事件日志提交。回执丢失时用原请求找回提交版本。 |
+| 先确认受理，稍后处理 | [`QueuedCommand`](src/commands.rs) · `commands` | Redis 确认本机刷盘。调用方接受重复投递和延迟可见。 |
+| 多个副本只发布一份结果 | [`ExclusiveJob`](src/commands.rs) · `commands` | 只有当前持有者能在租约文档中发布。失去租约立即停写，接管可能需要等待。 |
+| 中断后继续按顺序执行外部操作 | [`RecoverableWorkflow`](src/workflow.rs) · `workflow` | MongoDB 保存进度。回执丢失时要查证结果，证据不足可能一直暂停。 |
+
+## 运行一次刷新
+
+使用 Rust 1.97 或更高版本。在新的二进制项目中，将以下依赖写入 `Cargo.toml`。库默认只依赖 Tokio，运行本例无需启动其他服务。
+
+```toml
+[dependencies]
+chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime.git", tag = "v0.1.0" }
+tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
-首次安装会为本地主检出登记用户定时服务。Worktree 每两小时检查一次受管工作树。连续空闲满六小时且满足其他安全条件后，先把改动保存到本地 `retained/` 分支，再移除工作树。CI 和关联工作树跳过安装。
+将这段代码写入 `src/main.rs`，运行 `cargo run`。程序打印 `fresh value = 42`，以状态码 0 退出。
 
-运行 `CHRONO_WORKTREE_TIMER=off mise run harness-setup` 可跳过定时安装。停用现有服务时，在主检出运行 `mise exec -- chrono-worktree host-maintenance-uninstall --host-root . --label-prefix chrono.worktree`，之后每次安装都保留这个环境变量。
+```rust
+use chrono_app_runtime::refresh::{OnDemandRefresh, RefreshTradeoff};
+use std::time::Duration;
 
-安装器查询 GitHub 发行时沿用显式 CI 凭据或本机 `gh` 的 github.com 登录。可运行 `gh auth status --hostname github.com` 核对。没有凭据时，公开查询共用 GitHub 的匿名配额。请勿把令牌写入模板答案或版本文件。
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), &'static str> {
+    let cache = OnDemandRefresh::new(RefreshTradeoff::RejectExpired);
+    let value = cache.get_or_refresh(
+        |_, age| age < Duration::from_secs(30),
+        |last| last.is_none_or(|age| age >= Duration::from_secs(5)),
+        async { Ok(42_u64) },
+        "retry later",
+    ).await?;
+    assert_eq!(*value, 42);
+    println!("fresh value = {value}");
+    Ok(())
+}
+```
 
-每次运行普通安装时，模板默认选择各个已选 Chrono 命令的最新公开正式版，并校验当前平台的 SHA-256。可以逐项指定通道或标签，也可以只覆盖这一次安装。[混合选版与单次覆盖示例](.chrono-harness/TEMPLATE.zh-CN.md#保存各工具的版本选择) · [默认工具发行进度](https://github.com/chrono-harness/chrono-harness-main/issues/15)
+每个数据源和访问范围共享一个缓存。示例把未满 30 秒的值视为新鲜数据。首次未命中可以立即加载，后续重试须距上次加载结束至少 5 秒。传入尚未执行的加载任务，等待者取得锁后会再次检查缓存。取消加载会释放锁，保留本次尝试的开始时间。
 
-首次安装会从 origin 识别 GitHub 仓库与默认分支。运行 `mise current` 查看实际采用的版本。AI 打开根目录的 AGENTS.md 或 CLAUDE.md 即可阅读默认工作规则。
+使用 `RejectExpired` 时，加载失败或仍在冷却期会返回错误。只有在旧数据仍可安全使用时，才选择 `RefreshTradeoff::ServeLastSuccessUpTo(limit)`。回退时允许使用年龄恰好等于上限的旧值。普通命中由新鲜度条件决定，绝对时限也要写进该条件。参见[刷新测试](tests/refresh.rs)。
 
-仓库的默认分支可以称为 `trunk` 等任意有效分支名。首次推送从事件读取默认分支。本地设置为该分支及 `dev`、`main` 生成区分大小写的原生过滤器。新仓以默认分支的无父提交为基线创建登记工作树，在第一张 PR 中提交生成的工作流和宿主答案，更改默认分支名后重新运行设置。普通 PR 检查固定合并提交，落地推送检查该事件的 before 和 after。
+## 按需启用其他特性
 
-添加第一个业务文件时，在 [FILEMAP.json](.chrono-harness/FILEMAP.json) 登记它的路径、负责方和受影响的检查。可对照模板的 `.chrono-harness/verification/template_setup.rs`，按[文件登记说明](.chrono-harness/TEMPLATE.zh-CN.md#添加业务文件)把源码连到实际测试。
+例如，在上面的 `chrono-app-runtime` 依赖花括号内增加 `features = ["periodic"]`，从 `chrono_app_runtime` 下对应模块引入类型。以下调用列出每种选择需要提供的实参。
 
-GitHub Actions 依赖默认每日检查。频率、更新范围和自动合并可按仓库调整。[设置或停用 Dependabot](.chrono-harness/TEMPLATE.zh-CN.md#依赖更新)
+### 定时快照
 
-默认安装全部组件。工具选装、增补本仓指令和 Issue 路线图见[使用说明](.chrono-harness/TEMPLATE.zh-CN.md)。已有项目使用 [Copier 配方](https://github.com/chrono-harness/chrono-harness-copier)。组件清单和开发入口见 [Chrono Harness](https://github.com/chrono-harness/chrono-harness-main)。
+调用 `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期必须是正整数毫秒，年龄上限必须大于零。提供 UTC 毫秒时钟和能安全取消的加载函数，在函数内设置 I/O 超时。成功返回 `Some((revision, complete_view))`，失败返回 `None`。选择 `Audience::WhileSubscribed` 时，为每位观察者保留一个 `board.subscribe()` 接收端。
 
-模板维护者在功能 PR 中更新相应条款。可按稳定 ID 查阅依赖及已登记的版本记录。[chrono-harness-template 的产品规范](spec/catalog.json) · [版本与发布规范](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/versions.md)
+`board.invalidate(change).await` 确认已记下变更。等到 `Completion::Published(revision)` 才能确认本地发布。调用 `board.read().await`，检查 `stale` 标记或 `Cold`、`Expired`、`Stopped` 错误。即使只收到一个键的变更，加载也要返回可完整替换的视图。参见[定时快照测试](tests/periodic.rs)。
 
-语言选项保存在 Copier 答案中。首次设置并提交后，可按[切换项目语言](.chrono-harness/TEMPLATE.zh-CN.md#language)切换工作指南和贡献表单。
+### 命令与独占发布
+
+`commands` 特性使用 [chrono-kameo-es v0.7.0](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47)。两条命令路径都要按租户和聚合划分流。重试时保留原始 `Request { key, expected_revision, input }`。版本零代表空日志。
+
+- **同步提交。** 每个聚合用 `DurableCommand::WaitForCommitOrReportUnknown.open(journal)` 打开一个写入端，调用 `writer.commit(&request, observe).await`。纯函数 `observe` 返回 `History`，给出当前版本。如果见过这个键，还要提供原始版本并说明输入是否相同。重试窗口内要保留这些历史。相同请求可找回 `Committed { key, revision }`，修改输入会冲突。缺少前序事件就等待，结果未知就按日志核对。
+- **异步入队。** 传入 `RedisStream`，调用 `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&stream, &request).await`。分别保存受理回执 `Accepted { key, message_id }` 和提交结果。若超时导致受理状态未知，用原业务键核对。调用方运行消费者，按原业务键提交，持久处理成功后才确认消息。查询视图的版本要另行核对。
+- **独占发布。** 为任务准备专用 MongoDB 集合、带作用域的键和 `NonZeroU32` 毫秒租期，调用 `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?`。拿到 `Some(lease)` 才继续，到期前调用 `lease.renew().await?` 续租。只有 `lease.publish(result).await?` 返回 `true` 才能确认发布。续租失败或匹配数为零就停写，回执丢失就查原记录。租约只保护当前文档，外部操作需要独立保护。
+
+启用队列前，确认 Redis 版本至少为 7.2，支持 Streams，开启 AOF，使用 `noeviction`，有足够容量，并实测 `WAITAOF 1 0 3000`。本机刷盘后，故障转移能否恢复仍取决于部署配置。v0.7.0 的流客户端只接收 URL。始终开启证书校验。若 TLS 需要单独注入私有根证书，或无法确认刷盘，保留原处理路径。
+
+### 可恢复工作流
+
+调用 `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`，使用稳定的租户与服务商作用域、`NonZeroU32` 毫秒超时和整项操作共用的 `u16` 重试预算。用 `run.register(key, input_ref, steps).await?` 绑定不可变的输入与计划引用，步骤数类型为 `NonZeroU16`。
+
+启动时和定时扫描时调用 `run.due().await?`，限制并发数，对每个到期的键调用 `run.drive(key, send, probe).await?`。每次最多发起一次外部调用。向服务商提供的幂等键包含作用域、业务键和从零开始的步骤序号。遇到 `Unknown` 先做只读查询。重发前先核对剩余预算，再确认原操作已经停止且未生效，或服务商的去重保护足以覆盖整个重试过程。只有 `Phase::Completed` 代表全部完成。`Exhausted` 时保留已有回执。
+
+## 升级、停止和回退
+
+1. 旧应用可以一直沿用现有依赖。开始接入时每次只改一个操作，保留原路径。升级前核对 Git 标签、`Cargo.lock` 中的实际提交、特性变化和数据兼容性。即使版本号相同，Cargo 也会区分不同包来源的类型。
+2. 用隔离的旧数据样本演练重复请求、回执丢失、重启和旧版读取。先停止接收新任务，等原写入端处理完在途请求，再切换写入端。
+3. 停机时先关闭入口和定时触发。按需刷新没有后台任务。定时快照调用 `board.shutdown().await`。未完成的独占任务先停写，再用 `lease.release().await` 释放租约。等在途任务结束、工作进程退出后再关闭连接。
+4. 回退时，为已入队和待确认的消息保留兼容消费者，保留结果未知的工作流记录。核清已受理的任务并确认旧版能读回数据，再恢复原写入端。等所有运行中的代码不再依赖新版本，才恢复原依赖和锁文件。
+
+## 参与开发
+
+在可信的本仓检出中安装 mise，在根目录依次运行 `mise trust` 和 `mise run harness-setup`。主检出默认安装用户级定时维护服务，选项见[工具说明](.chrono-harness/USAGE.md)。在 [FILEMAP.json](.chrono-harness/FILEMAP.json) 登记变更输入和受影响的检查，并按 [Rust 与 Verus 说明](.chrono-harness/TEMPLATE.zh-CN.md#rust-verus) 开发。

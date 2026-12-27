@@ -818,6 +818,249 @@
         "role": "data",
         "roots": []
       }
+    },
+    {
+      "path": "Cargo.toml",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "Cargo.lock",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/lib.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/commands.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/periodic.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/workflow.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/refresh.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/refresh_policy.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "src/refresh_policy.rs",
+            "operation": "verify.runtime-refresh"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/command_policy.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "src/command_policy.rs",
+            "operation": "verify.runtime-command"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/periodic_policy.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "src/periodic_policy.rs",
+            "operation": "verify.runtime-periodic"
+          }
+        ]
+      }
+    },
+    {
+      "path": "src/workflow_policy.rs",
+      "owner": "app-runtime",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:app-runtime"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "src/workflow_policy.rs",
+            "operation": "verify.runtime-workflow"
+          }
+        ]
+      }
+    },
+    {
+      "path": "tests/refresh.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": "tests/periodic.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:app-runtime-tests"
+        }
+      ]
+    },
+    {
+      "path": ".gitignore",
+      "owner": "host",
+      "surface": "membership",
+      "cost": "unmeasured",
+      "edges": []
     }
   ],
   "project_edges": [
@@ -1110,6 +1353,46 @@
       "from": "input:proof-verus-launcher",
       "kind": "runtime-input",
       "to": "project:host-registrations"
+    },
+    {
+      "from": "tool:rustup",
+      "kind": "runtime-input",
+      "to": "project:app-runtime"
+    },
+    {
+      "from": "tool:chrono-judge-registration",
+      "kind": "runtime-input",
+      "to": "project:app-runtime"
+    },
+    {
+      "from": "input:installed-registration",
+      "kind": "runtime-input",
+      "to": "project:app-runtime"
+    },
+    {
+      "from": "tool:verus",
+      "kind": "runtime-input",
+      "to": "project:app-runtime"
+    },
+    {
+      "from": "input:proof-verus-launcher",
+      "kind": "runtime-input",
+      "to": "project:app-runtime"
+    },
+    {
+      "from": "project:app-runtime",
+      "kind": "test-execution",
+      "to": "test:app-runtime-tests"
+    },
+    {
+      "from": "tool:rustup",
+      "kind": "runtime-input",
+      "to": "project:app-runtime-tests"
+    },
+    {
+      "from": "project:app-runtime-tests",
+      "kind": "test-execution",
+      "to": "test:app-runtime-tests"
     }
   ],
   "execution_plans": {
@@ -1120,6 +1403,19 @@
       ],
       "timeout_seconds": 30,
       "output_limit_bytes": 65536
+    },
+    "test:app-runtime-tests": {
+      "operations": [
+        "validate.app-runtime-rust-contracts",
+        "test.app-runtime",
+        "verify.runtime-refresh",
+        "verify.runtime-command",
+        "verify.runtime-periodic",
+        "verify.runtime-workflow",
+        "test.runtime-minimal"
+      ],
+      "timeout_seconds": 600,
+      "output_limit_bytes": 2097152
     }
   },
   "cost_models": {
@@ -1134,6 +1430,10 @@
   "test_costs": [
     {
       "test": "rust-proof-policy-tests",
+      "cost": "unmeasured"
+    },
+    {
+      "test": "app-runtime-tests",
       "cost": "unmeasured"
     }
   ]

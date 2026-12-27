@@ -1,7 +1,21 @@
 {
   "schema": 2,
-  "repository": "chrono-harness/chrono-harness-template",
+  "repository": "ChronoAIProject/chrono-app-runtime",
   "requirements": [
+    {
+      "id": "runtime/explicit-contracts",
+      "title": "Select one explicit trade-off per observable outcome",
+      "behavior": "Rust applications opt into refresh, periodic snapshots, durable or queued commands, fenced jobs and recoverable workflows independently.",
+      "acceptance": [
+        "The default build needs only Tokio. Importing the library starts no jobs.",
+        "All six choices reject missing and mismatched strategies at compile time.",
+        "A failed refresh cannot extend freshness. Slow or cancelled work must not block valid cached reads or trigger unbounded retries.",
+        "Periodic reads skip covered revisions. Exclusive writes require a live owner and generation. A queue ID is not a committed revision.",
+        "Unknown external effects pause until reconciled. Sharing a retry budget cannot authorize an early send.",
+        "Check all production contracts and strictly verify refresh, periodic, command and workflow policy roots independently of Cargo feature selection. Confirm external I/O at integration boundaries."
+      ],
+      "requires": []
+    },
     {
       "id": "template/install-new-template-host",
       "title": "从绿色模板首次安装",

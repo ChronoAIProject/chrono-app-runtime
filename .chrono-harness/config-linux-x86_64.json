@@ -308,6 +308,26 @@
           "tool:verus",
           "input:proof-verus-launcher"
         ]
+      },
+      {
+        "id": "runtime-tools",
+        "consumer": "project:app-runtime",
+        "kind": "registered-tool-execution",
+        "inputs": [
+          "tool:rustup",
+          "tool:chrono-judge-registration",
+          "input:installed-registration",
+          "tool:verus",
+          "input:proof-verus-launcher"
+        ]
+      },
+      {
+        "id": "runtime-tests",
+        "consumer": "project:app-runtime-tests",
+        "kind": "registered-tool-execution",
+        "inputs": [
+          "tool:rustup"
+        ]
       }
     ]
   },
@@ -431,6 +451,14 @@
       "version_argv": [
         "--version"
       ]
+    },
+    {
+      "id": "rustup",
+      "program": "rustup",
+      "resolution": "PATH-once",
+      "version_argv": [
+        "--version"
+      ]
     }
   ],
   "semantic_fields": [],
@@ -497,6 +525,12 @@
           "test:rust-proof-policy-tests"
         ],
         "report_path": ".chrono-harness/state/rust-proof-policy/check.json"
+      },
+      "runtime": {
+        "tests": [
+          "test:app-runtime-tests"
+        ],
+        "report_path": ".chrono-harness/state/runtime/check.json"
       }
     },
     "shared_operations": {},
