@@ -764,6 +764,15 @@
       "edges": []
     },
     {
+      "path": ".github/workflows/examples.yml",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "runtime-input", "to": "file:.github/workflows/release.yml" }
+      ]
+    },
+    {
       "path": ".github/workflows/file-checks.yml",
       "owner": "host",
       "surface": "membership",
@@ -1057,6 +1066,66 @@
           }
         ]
       }
+    },
+    {
+      "path": "examples/refresh.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/periodic.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/commands.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/commands/faults.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/commands/load.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/workflow.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
     },
     {
       "path": "tests/refresh.rs",

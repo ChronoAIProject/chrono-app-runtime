@@ -176,7 +176,9 @@ dependencies = [
  "futures-util",
  "kameo",
  "mongodb",
+ "redis",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

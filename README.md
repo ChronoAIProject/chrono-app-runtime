@@ -80,6 +80,34 @@ Call `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled
 
 Scan `run.due().await?` on startup and on a schedule. Call `run.drive(key, send, probe).await?` for each due key with bounded concurrency. Each call sends at most once. Use the scope, key and zero-based step as the provider's idempotency key. For `Unknown`, use a read-only probe. Check the retry budget first. Resend only if the earlier request stopped without effect or the provider guarantees deduplication throughout the retry. Only `Phase::Completed` confirms all steps. Preserve receipts on `Exhausted`.
 
+## Run the four examples
+
+Start at this repository's root with Rust 1.97.0. `cargo test --locked` checks the default build. `cargo test --locked --all-features` also checks snapshot coalescing, command decisions and compile-time rejection of invalid trade-offs. Both skip live storage tests.
+
+The first two commands below run without services. For the others, use **disposable local instances**. Set `TEST_MONGODB_URI` for both and `TEST_REDIS_URL` for commands. MongoDB needs index creation, `collMod` and permission to drop the test databases. Use a dedicated Redis with Streams, `CONFIG GET`, AOF, `appendfsync always`, `noeviction` and `WAITAOF`. The commands example rejects insecure TLS and `TEST_REDIS_CA_FILE`.
+
+```sh
+cargo run --locked --example refresh -- reject-expired
+cargo run --locked --features periodic --example periodic
+cargo run --locked --features commands --example commands
+cargo run --locked --features workflow --example workflow
+```
+
+| Program | Observable result |
+|---|---|
+| [Refresh](examples/refresh.rs) | Prints `fresh value = 42`. Try `max-age-ms=5000` to allow bounded fallback. Missing, conflicting, unknown or zero-age options fail before loading. |
+| [Periodic](examples/periodic.rs) | After the last observer leaves, the clock triggers a load. Expect `background=9 requests=0 first_read=9` and `actor stopped`. |
+| [Commands](examples/commands.rs) | Expect `handoff accepted=<ID> committed=1 rollback=1 pending=0`. The ID confirms local Redis persistence. The journal confirms revision 1. The program also rejects publication by an expired owner. |
+| [Workflow](examples/workflow.rs) | Expect `key=batch phase=Completed attempts=3 receipts=2`. Recovery from a failed progress write and a cancelled operation each report `effects=1`. Deadlines use MongoDB server time. |
+
+For [failure cases](examples/commands/faults.rs) and [load samples](examples/commands/load.rs), add two more isolated Redis URLs. Set `TEST_REDIS_NO_AOF_URL` to an instance with AOF disabled and `TEST_REDIS_DENIED_URL` to one with AOF enabled, `noeviction` and `maxmemory 1` byte. These settings deliberately prevent confirmations. Never apply them to a shared instance.
+
+```sh
+cargo test --release --locked --all-features --example commands --example workflow -- --ignored --test-threads=1 --nocapture
+```
+
+Use release mode to include the fault and contention cases. Check for seven passes, including message takeover and reconciliation. Compare latency in microseconds after warm-up under the same load. All four programs exit on success with status 0. Successful storage runs remove their temporary keys and databases. If interrupted, preserve the output and dispose of the isolated instances after inspection. The [storage workflow](.github/workflows/examples.yml) runs on affected pull requests and checks the exact push commit in a read-only job before publication.
+
 ## Upgrade, stop and roll back
 
 1. Existing applications can retain their current dependencies until they opt in. Adopt one operation at a time. Keep the original path available. Review the Git tag, resolved commit in `Cargo.lock`, feature changes and data compatibility before each upgrade. Cargo treats types from different package sources as distinct even at the same version.

@@ -17,6 +17,18 @@
       "requires": []
     },
     {
+      "id": "runtime/runnable-examples",
+      "title": "Exercise all six choices from the library checkout",
+      "behavior": "Rust developers can run four standalone examples and reproduce the storage failure and recovery cases with disposable services.",
+      "acceptance": [
+        "Reject ambiguous refresh arguments before I/O. Publish a local snapshot without readers and join the actor on shutdown.",
+        "Observe admission and commit separately, recover pending messages, reject unsafe writes, and fence publications after lease expiry.",
+        "Exercise lost replies and unfinished workflow steps against MongoDB server time. Measure contention and recovery in release mode.",
+        "Run storage examples at the checked push commit before publication. A failed or skipped examples job cannot publish."
+      ],
+      "requires": ["runtime/explicit-contracts"]
+    },
+    {
       "id": "runtime/github-releases",
       "title": "Publish the checked Git commit for each channel",
       "behavior": "An accepted push to the default dev branch can issue a GitHub prerelease. A main push can publish the stable version declared by that commit.",
