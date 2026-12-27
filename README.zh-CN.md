@@ -87,6 +87,12 @@ async fn main() -> Result<(), &'static str> {
 3. 停机时先关闭入口和定时触发。按需刷新没有后台任务。定时快照调用 `board.shutdown().await`。未完成的独占任务先停写，再用 `lease.release().await` 释放租约。等在途任务结束、工作进程退出后再关闭连接。
 4. 回退时，为已入队和待确认的消息保留兼容消费者，保留结果未知的工作流记录。核清已受理的任务并确认旧版能读回数据，再恢复原写入端。等所有运行中的代码不再依赖新版本，才恢复原依赖和锁文件。
 
+## GitHub 版本发布
+
+[发布工作流](.github/workflows/release.yml) 使用受检提交中的包版本。默认分支 `dev` 通过 `check / push` 后发布测试版，例如 `v0.1.1-alpha.7`。后缀取自来源检查的运行编号，重跑时沿用原标签。`main` 的推送检查通过后发布正式版，例如 `v0.1.1`。在依赖里指定确切标签，用 `Cargo.lock` 核对实际提交。发布目标只有 [GitHub Releases](https://github.com/ChronoAIProject/chrono-app-runtime/releases)。
+
+开始新一轮发布时，在 `dev` 上把 `[package].version` 调到更高的三段数字版本，同步更新 `Cargo.lock` 中的包版本。正式标签一旦存在，该版本就停止生成测试版。工作流会跳过已被更新提交取代的推送，核验原始检查及其执行次数，拒绝移动已有标签。发布中断时，重跑该次检查触发的 Release 工作流。已有标签若指向同一提交，可沿用它补发缺失的版本。在本地运行 `sh tests/release.sh` 可通过模拟 GitHub 调用验证发布逻辑。
+
 ## 参与开发
 
 在可信的本仓检出中安装 mise，在根目录依次运行 `mise trust` 和 `mise run harness-setup`。主检出默认安装用户级定时维护服务，选项见[工具说明](.chrono-harness/USAGE.md)。在 [FILEMAP.json](.chrono-harness/FILEMAP.json) 登记变更输入和受影响的检查，并按 [Rust 与 Verus 说明](.chrono-harness/TEMPLATE.zh-CN.md#rust-verus) 开发。

@@ -87,6 +87,12 @@ Scan `run.due().await?` on startup and on a schedule. Call `run.drive(key, send,
 3. To shut down, stop new work and timers. Refresh has no worker. Await `board.shutdown().await` for snapshots. Stop writes before releasing an unfinished lease with `lease.release().await`. Drain in-flight work and join workers before closing connections.
 4. To roll back, keep compatible consumers for queued and pending messages and retain unresolved workflow records. Restore the previous writer only once you can account for accepted work and read the persisted data. Then restore the previous dependency and lockfile when no active code needs the newer version.
 
+## GitHub releases
+
+The [release workflow](.github/workflows/release.yml) uses the package version in the checked commit. A successful `check / push` on the default branch `dev` publishes a prerelease such as `v0.1.1-alpha.7`. The suffix is the source check's run number, so a retry keeps the same tag. A successful push check on `main` publishes the stable tag, for example `v0.1.1`. Use the exact tag in your dependency and check the resolved commit in `Cargo.lock`. Publication goes to [GitHub Releases](https://github.com/ChronoAIProject/chrono-app-runtime/releases) only.
+
+To start a new cycle, set a higher numeric `[package].version` on `dev` and update the corresponding `Cargo.lock` entry with it. Once the stable tag exists, previews for that version stop. The publisher skips superseded pushes, checks the original run and attempt, and refuses to move a tag. After an interrupted publication, rerun the Release workflow for that same check. A matching tag can be reused to finish a missing release. Run `sh tests/release.sh` locally to exercise the publisher with simulated GitHub calls.
+
 ## Contribute
 
 For a trusted checkout of this repository, install mise and run `mise trust` and `mise run harness-setup` at the root. On a primary checkout setup installs a user maintenance timer by default. See the [tool guide](.chrono-harness/USAGE.md) for setup options. Register changed inputs and affected checks in [FILEMAP.json](.chrono-harness/FILEMAP.json). Follow the [Rust and Verus instructions](.chrono-harness/TEMPLATE.md#rust-verus).
