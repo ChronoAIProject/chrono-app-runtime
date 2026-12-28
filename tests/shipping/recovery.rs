@@ -387,7 +387,36 @@ async fn interrupt_ack(
 async fn drain_and_reconcile_unconfirmed_acknowledgements() -> WorkResult {
     let url = env::var("TEST_REDIS_URL")?;
     let mut opts = ClientOptions::parse(env::var("TEST_MONGODB_URI")?).await?;
-    let mut events = observe(&mut opts);
+    // Entries 1 and 2 already committed before losing their ACKs. Their
+    // redeliveries read the terminal record instead of writing it again.
+    // Keep all three signals, regardless of which delivery finishes first.
+    let (observed, mut events) = watch::channel([false; 3]);
+    opts.command_event_handler = Some(EventHandler::callback(move |event| {
+        let CommandEvent::Succeeded(event) = event else {
+            return;
+        };
+        let row = match event.command_name.as_str() {
+            "find" => event
+                .reply
+                .get_document("cursor")
+                .ok()
+                .and_then(|cursor| cursor.get_array("firstBatch").ok())
+                .and_then(|rows| rows.first()?.as_document()),
+            "findAndModify" => event.reply.get_document("value").ok(),
+            _ => None,
+        };
+        let Some(row) = row.filter(|r| matches!(r.get_str("phase"), Ok("Completed"))) else {
+            return;
+        };
+        let key = row.get_document("_id").and_then(|id| id.get_str("key"));
+        let index = match (event.command_name.as_str(), key) {
+            ("find", Ok("1")) => 0,
+            ("find", Ok("2")) => 1,
+            ("findAndModify", Ok("32")) => 2,
+            _ => return,
+        };
+        observed.send_modify(|seen| seen[index] = true);
+    }));
     let db = mongodb::Client::with_options(opts)?
         .database(&format!("drain_{}", ObjectId::new().to_hex()));
     println!("drain_db={}", db.name());
@@ -413,13 +442,13 @@ async fn drain_and_reconcile_unconfirmed_acknowledgements() -> WorkResult {
         for during_stop in [true, false] {
             interrupt_ack(labels.clone(), conn.clone(), &held, during_stop).await?;
         }
-        // The replacement must respect the original nonzero idle threshold.
-        tokio::time::sleep(IDLE).await;
+        // Start while the two unacknowledged entries are still on lease.
+        // New work can finish before either entry is eligible for takeover.
         let start_at = std::time::Instant::now();
         let replacement = Labels::connect(&test_db, tenant, &url, false).await?;
         let (_, mut running) = start(replacement).await?;
         let ready = start_at.elapsed();
-        events.wait_for(|e| e == "32/Completed").await?;
+        events.wait_for(|seen| *seen == [true; 3]).await?;
         let elapsed = start_at.elapsed();
         let stopping = std::time::Instant::now();
         running.shutdown().await?;
