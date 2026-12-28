@@ -61,7 +61,6 @@ Rust 在调用处检查策略类型，区分 `Accepted` 和 `Committed`。即使
 
 两个应用共用[停止逻辑](examples/support/host.rs)，分别启动。演练由独立 Rust 测试驱动。限额、输入绑定、投影补建与外部效果查证由示例应用组合。库的[五项严格证明](.chrono-harness/projects.json)覆盖策略判断。MongoDB 的实际筛选、Redis 的刷盘与重投、HTTP 关停仍需在隔离环境中验证。三组测量使用优化构建，仅反映本次输入与环境。确认实际通过数和退出码，忽略或筛选为空的测试没有提供这些结果。
 
-
 ## 运行一次刷新
 
 使用 Rust 1.97 或更高版本。在所选发布版本的干净检出根目录执行以下命令，在仓库外新建应用并固定当前源码提交。默认构建只依赖 Tokio，无需其他服务。已有应用沿用自己验证过的版本，在原依赖上启用所需功能。
@@ -99,6 +98,8 @@ async fn main() -> Result<(), &'static str> {
 
 使用 `RejectExpired` 时，加载失败或仍在冷却期会返回错误。只有在旧数据仍可安全使用时，才选择 `RefreshTradeoff::ServeLastSuccessUpTo(limit)`。回退时允许使用年龄恰好等于上限的旧值。普通命中由新鲜度条件决定，绝对时限也要写进该条件。参见[刷新测试](tests/refresh.rs)。
 
+**读取前和返回前都要核对授权。** 读取固定版本文件时，按授权域、用户、资源和版本分开缓存。等待、命中缓存或在冷却期回退后，再次确认权限和原访问期限。命中不能续期。[回退实现](src/refresh.rs)核对上次成功加载距今的时间。当前用户能否收到这份数据，仍由调用方判断。
+
 ## 按需启用其他特性
 
 例如，在 `Cargo.toml` 的 `chrono-app-runtime` 依赖花括号内增加 `features = ["periodic"]`，从 `chrono_app_runtime` 下对应模块引入类型。以下调用列出每种选择需要提供的实参。
@@ -107,7 +108,12 @@ async fn main() -> Result<(), &'static str> {
 
 调用 `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期必须是正整数毫秒，年龄上限必须大于零。提供 UTC 毫秒时钟和能安全取消的加载函数，在函数内设置 I/O 超时。成功返回 `Some((revision, complete_view))`，失败返回 `None`。选择 `Audience::WhileSubscribed` 时，为每位观察者保留一个 `board.subscribe()` 接收端。
 
-`board.invalidate(change).await` 确认已记下变更。等到 `Completion::Published(revision)` 才能确认本地发布。成功重读同一版本也会重置本地发布年龄。要限制源数据的年龄，请保留采集时间，在读取和展示时核对。调用 `board.read().await`，检查 `stale` 标记或 `Cold`、`Expired`、`Stopped` 错误。即使只收到一个键的变更，加载也要返回可完整替换的视图。参见[定时快照测试](tests/periodic.rs)。
+在 `WhileSubscribed` 模式下，最后一位观察者释放接收端后，不再启动新的空闲加载。重新订阅后等下个窗口或变更通知。按来源能保证的范围选择通知。
+
+- 版本号覆盖整份视图时，调用 `board.invalidate(Change::Revision(revision)).await`。只需追到已请求的最高版本。正在加载的结果如果已经覆盖该版本，就[省去下一次扫描](tests/periodic.rs#L143-L156)。
+- 每个变更对象都要核对时，调用 `board.invalidate(Change::Key(key)).await`。加载期间相同键会合并。待查的 64 个不同键仍可用 `Scope::Keys` 传递，[第 65 个不同键](tests/periodic.rs#L159-L185)会触发 `Scope::All`。局部加载失败后，下次有机会时须全量读取。即使只收到一个键，也要返回可完整替换的视图。
+
+`invalidate` 成功只确认已记下变更。等到 `Completion::Published(revision)` 并核对版本，才能确认所需视图已在本机发布。调用 `board.read().await` 时，检查 `stale` 标记或 `Cold`、`Expired`、`Stopped` 错误。成功重读同一版本也会重置本地发布年龄。要限制[来源数据的年龄](tests/window.rs)，请保留采集时间，在读取和展示时分别核对。
 
 ### 命令与独占发布
 
@@ -115,15 +121,24 @@ async fn main() -> Result<(), &'static str> {
 
 - **同步提交。** 每个聚合用 `DurableCommand::WaitForCommitOrReportUnknown.open(journal)` 打开一个写入端，调用 `writer.commit(&request, observe).await`。纯函数 `observe` 返回 `History`，给出当前版本。如果见过这个键，还要提供原始版本并说明输入是否相同。重试窗口内要保留这些历史。相同请求可找回 `Committed { key, revision }`，修改输入会冲突。缺少前序事件就等待，结果未知就按日志核对。
 - **异步入队。** 传入 `RedisStream`，调用 `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&stream, &request).await`。分别保存受理回执 `Accepted { key, message_id }` 和提交结果。若超时导致受理状态未知，用原业务键核对。调用方运行消费者，按原业务键提交，持久处理成功后才确认消息。查询视图的版本要另行核对。
-- **独占发布。** 为任务准备专用 MongoDB 集合、带作用域的键和 `NonZeroU32` 毫秒租期，调用 `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?`。拿到 `Some(lease)` 才继续，允许续期时，在到期前调用 `lease.renew().await?`。若本次持有资格有硬性时限，就不要续租。只有 `lease.publish(result).await?` 返回 `true` 才能确认发布。续租失败或匹配数为零就停写，回执丢失就查原记录。租约只保护当前文档，外部操作需要独立保护。
+- **独占发布。** 为任务准备专用 MongoDB 集合、带作用域的键和 `NonZeroU32` 毫秒租期，调用 `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?`。拿到 `Some(lease)` 才继续，允许续期时，在到期前调用 `lease.renew().await?`。若本次持有资格有硬性时限，就不要续租。只有 `lease.publish(result).await?` 返回 `true` 才能确认发布。MongoDB 同时核对持有者、代次、服务端到期时间和结果是否缺失。续租失败或匹配数为零就停写，回执丢失就查原记录。租约只保护当前文档，外部操作需要独立保护。
 
-启用队列前，确认 Redis 版本至少为 7.2，支持 Streams，开启 AOF，使用 `noeviction`，有足够容量，并实测 `WAITAOF 1 0 3000`。本机刷盘后，故障转移能否恢复仍取决于部署配置。v0.7.0 的流客户端只接收 URL。始终开启证书校验。若 TLS 需要单独注入私有根证书，或无法确认刷盘，保留原处理路径。
+启用队列前，确认 Redis 版本至少为 7.2，支持 Streams，开启 AOF，使用 `noeviction`，有足够容量，并实测本机刷盘。[预订预检](examples/support/broker.rs)使用 `WAITAOF 1 0 1000`，[发货预检](examples/summer_jobs.rs)使用 `WAITAOF 1 0 3000`。最后一项参数是超时毫秒数。本机刷盘后，故障转移能否恢复仍取决于部署配置。v0.7.0 的流客户端只接收 URL。始终开启证书校验。若 TLS 需要单独注入私有根证书，或无法确认刷盘，保留原处理路径。
+
+[预订消费者](tests/storage/commands.rs)先提交日志、发布通知，再确认命令。投影更新成功后才确认通知。按最低版本查询时，分别处理 `Missing`、`Behind`、`Ready` 和存储错误。漏掉通知后调用 `Journal::project_at_least`，从权威历史补建。撤回也写成更高版本。
+
+按应用、环境、租户、协议版本和用途分流。消费组名保持稳定，每个实例使用独立名称。示例每次处理一项，接管等待 30 秒。上线前实测最长处理时间、暂停和网络尾延迟。在[故障演练](tests/storage/faults.rs)中，三次投递失败后保留原 ID 和待确认记录。补齐前置或修复输入，按业务键查证，并关联重投前后的 ID。核对所有必要组的未读和待确认记录后，[只裁剪可安全回收的前缀](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/stream-retention.md)。为积压、最长停机和 AOF 留足容量，空间不足时拒绝新受理。
 
 ### 可恢复工作流
 
-调用 `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`，使用稳定的租户与服务商作用域、`NonZeroU32` 毫秒超时和整项操作共用的 `u16` 重试预算。用 `run.register(key, input_ref, steps).await?` 绑定不可变的输入与计划引用，步骤数类型为 `NonZeroU16`。
+调用 `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`，按应用、租户与服务商配额划分稳定的作用域、`NonZeroU32` 毫秒超时和整项操作共用的 `u16` 重试预算。用 `run.register(key, input_ref, steps).await?` 绑定不可变的输入与计划引用，步骤数类型为 `NonZeroU16`。
 
-启动时和定时扫描时调用 `run.due().await?`，限制并发数，对每个到期的键调用 `run.drive(key, send, probe).await?`。每次最多发送一次。若先只读查证，服务商能在整个重试窗口内去重且仍有预算，同次调用还可发起发送。向服务商提供的幂等键包含作用域、业务键和从零开始的步骤序号。遇到 `Unknown` 先做只读查询。重发前先核对剩余预算，再确认原操作已经停止且未生效，或服务商的去重保护足以覆盖整个重试过程。只有 `Phase::Completed` 代表全部完成。`Exhausted` 时保留已有回执。
+启动时和定时扫描时调用 `run.due().await?`，不依赖新消息唤醒。限制不同键之间的并发数。`run.defer_scope(deadline).await?` 只延长共享冷却期限，暂停后续准入。已发出的请求仍要查证。
+
+1. 对到期的键调用 `run.drive(key, send, probe).await?`，每次最多发送一次。[工作流](src/workflow.rs)先把状态写成 `Unknown`，再发送请求。向服务商提供的幂等键包含作用域、业务键和从零开始的步骤序号（`progress.receipts.len()`）。尝试号只用于追踪。
+2. 回执丢失时，用 `run.progress(key).await?` 查进度。即使没有剩余重试预算，仍可只读查证未知步骤。每一步都要取得对应的有效回执才能推进。`Effect::Applied` 中的引用不能全为空白，长度最多 128 字节。暂时查无记录时保留未知。
+3. 若还有预算，只有确认原请求已结束且未生效，或服务商对同一操作、步骤和输入提供有效去重保证，才可重试。受到去重保护时，同次调用在查证后可以重发。扣除时钟偏差与传输余量后，[剩余去重时间](src/workflow_policy.rs)必须长于完整超时时间，刚好相等也不能重发。
+4. 只有 `Phase::Completed` 代表整项完成。确认拒绝且没有预算时进入 `Exhausted`，保留已有回执。只对已确认且业务允许撤销的步骤执行补偿。参见[中断与恢复演练](tests/storage/workflow.rs)。
 
 ## 组合演练、故障与容量复验
 
@@ -136,7 +151,7 @@ cargo run --locked --features commands --example commands
 cargo run --locked --features workflow --example workflow
 ```
 
-使用专用实例运行全部 7 个真实存储用例，正常 Redis 设置 `appendfsync always`。[故障测试](tests/storage/faults.rs)还需两个实例。`TEST_REDIS_NO_AOF_URL` 关闭 AOF，`TEST_REDIS_DENIED_URL` 开启 AOF、使用 `noeviction` 并设置 `maxmemory 1`（1 字节）。这些设置会故意阻止确认。关闭 AOF 后流里仍可能有记录，内存不足拒写时没有记录，两者均不能确认受理。
+使用专用实例运行这两个原有目标的 7 个真实存储用例，正常 Redis 设置 `appendfsync always`。[故障测试](tests/storage/faults.rs)还需两个实例。`TEST_REDIS_NO_AOF_URL` 关闭 AOF，`TEST_REDIS_DENIED_URL` 开启 AOF、使用 `noeviction` 并设置 `maxmemory 1`（1 字节）。这些设置会故意阻止确认。关闭 AOF 后流里仍可能有记录，内存不足拒写时没有记录，两者均不能确认受理。
 
 ```sh
 cargo test --release --locked --all-features --example commands --example workflow -- --ignored --test-threads=1 --nocapture
@@ -159,7 +174,7 @@ cargo test --release --locked --all-features --example commands --example workfl
 1. 旧应用可以一直沿用现有依赖。开始接入时每次只改一个操作，保留原路径。升级前核对 Git 标签、`Cargo.lock` 中的实际提交、特性变化和数据兼容性。即使版本号相同，Cargo 也会区分不同包来源的类型。
 2. 用隔离的旧数据样本演练重复请求、回执丢失、重启和旧版读取。先停止接收新任务，等原写入端处理完在途请求，再切换写入端。
 3. 停机时先关闭入口和定时触发。按需刷新没有后台任务。定时快照调用 `board.shutdown().await`。未完成的独占任务先停写，再用 `lease.release().await` 释放租约。等在途任务结束、工作进程退出后再关闭连接。
-4. 回退时，为已入队和待确认的消息保留兼容消费者，保留结果未知的工作流记录。核清已受理的任务并确认旧版能读回数据，再恢复原写入端。等所有运行中的代码不再依赖新版本，才恢复原依赖和锁文件。
+4. 回退时先停止新写入。保留兼容消费者，直到写入组和投影组都没有未读、在途和待确认的任务。若由[单一所有者延迟写回](tests/storage/commands.rs#L385-L431)，`execute` 只确认入队。交接前须调用 `writer.flush().await?` 并等待旧写入端退出。保留结果未知的工作流记录。按业务键核清已受理的任务，并确认旧版能读回数据，再恢复原写入端。等所有运行中的代码不再依赖新版本，才恢复原依赖和锁文件。
 
 ## GitHub 版本发布
 

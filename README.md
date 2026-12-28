@@ -71,8 +71,7 @@ cargo test --release --locked --features periodic,commands --test window -- --in
 | [Latest check](tests/latest.rs) · [handoff](latest.zh.md) | Four tests, MongoDB only. Leave `LATEST_HANDOFF` unset for an ordinary run. A late version 7 cannot overwrite 8. A cancelled task returns capacity. Independent pools can each admit two. To exercise process exit, run only `restart_before_dispatch` with `LATEST_HANDOFF=submit`, then repeat with its printed ticket. |
 | [Standings](tests/window.rs) · [method](window.zh.md) | Two tests, MongoDB only. A cached read cannot extend source validity. Only the replacement owner publishes. Reconnect and recover all four windows, including warm-up. |
 
-The drivers remove private data on success. Preserve the original output after interruption and check ownership before cleanup. Check exit codes and actual counts. Skipped tests and empty filters provide no evidence. The [five strict proofs](.chrono-harness/projects.json) cover library policy decisions. The examples supply the application-specific limits and reconciliation. Repeat storage and HTTP checks at the deployment boundary. Release timings cover only the stated input, service configuration and measurement window.
-
+The drivers clean up their private data after the last stage succeeds. The submission process in the two-process handoff deliberately leaves its database for the next process. Preserve the original output after interruption and check ownership before cleanup. Check exit codes and actual counts. Skipped tests and empty filters provide no evidence. The [five strict proofs](.chrono-harness/projects.json) cover library policy decisions. The examples supply the application-specific limits and reconciliation. Repeat storage and HTTP checks at the deployment boundary. Release timings cover only the stated input, service configuration and measurement window.
 
 ## Run a refresh
 
@@ -111,6 +110,8 @@ Share one cache per source and access scope. Here a hit stays fresh for less tha
 
 With `RejectExpired`, a failed fetch or cooldown returns an error. If older data is safe, use `RefreshTradeoff::ServeLastSuccessUpTo(limit)`. This inclusive limit applies to fallback only. Enforce any hard age limit in the freshness predicate too. See the [refresh tests](tests/refresh.rs).
 
+**Check access twice.** For a versioned file, scope the cache by authorization domain, user, resource and version. Check permission and the original access deadline before reading and again before returning the value, including after a wait, a hit or a fallback during cooldown. A cached hit never extends access. The [fallback path](src/refresh.rs) checks the age of the last successful fetch. The caller still decides whether this user may receive it.
+
 ## Enable one more feature
 
 Add, for example, `features = ["periodic"]` to the `chrono-app-runtime` entry in `Cargo.toml`. Use the corresponding module under `chrono_app_runtime`. The calls below show which arguments your code supplies.
@@ -119,7 +120,12 @@ Add, for example, `features = ["periodic"]` to the `chrono-app-runtime` entry in
 
 Call `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`. Supply a positive whole-millisecond period, a positive age limit, a UTC millisecond clock and a cancellation-safe loader with an I/O timeout. Return `Some((revision, complete_view))` or `None` on failure. With `Audience::WhileSubscribed`, keep a `board.subscribe()` receiver for each viewer.
 
-`board.invalidate(change).await` acknowledges scheduling. Wait for `Completion::Published(revision)` to observe local publication. A successful reload of the same revision resets local publication age. For a source age limit, retain the acquisition time in the view and enforce it on reads and display. Check `board.read().await` for `stale`, `Cold`, `Expired` or `Stopped`. Even a key-specific invalidation needs a complete replacement view. See the [periodic tests](tests/periodic.rs).
+Dropping the last receiver in `WhileSubscribed` mode stops new idle loads. After resubscribing, allow for the next window or invalidation. Choose the notification according to what the source can prove.
+
+- If a revision covers the entire view, call `board.invalidate(Change::Revision(revision)).await`. The actor keeps the highest requested revision. An in-flight load that already covers it can [avoid another scan](tests/periodic.rs#L143-L156).
+- If every changed object needs inspection, call `board.invalidate(Change::Key(key)).await`. During a load, repeated keys coalesce. A pending set of 64 distinct keys still fits `Scope::Keys`. The [65th distinct key](tests/periodic.rs#L159-L185) switches it to `Scope::All`. A failed partial load requires a full scan at the next opportunity. Return a complete replacement view even for a single key.
+
+Success from `invalidate` acknowledges scheduling. To verify publication, observe `Completion::Published(revision)` and check the required revision. On `board.read().await`, handle `stale`, `Cold`, `Expired` and `Stopped`. Reloading the same revision successfully resets local publication age. To limit [source age](tests/window.rs), preserve the acquisition time and check it again on reads and display.
 
 ### Commands and exclusive publication
 
@@ -127,15 +133,24 @@ The `commands` feature uses [chrono-kameo-es v0.7.0](https://github.com/ChronoAI
 
 - **Commit.** Open `DurableCommand::WaitForCommitOrReportUnknown.open(journal)` once per aggregate. Call `writer.commit(&request, observe).await`. The pure `observe` function returns `History` with the current head. For a known key it also supplies the original revision and whether the payload matches. Keep that history for the retry window. An identical request recovers `Committed { key, revision }`. Changed input conflicts. Wait for a missing predecessor and reconcile an unknown result against the journal.
 - **Queue.** Call `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&stream, &request).await` with a `RedisStream`. Track `Accepted { key, message_id }` separately from the commit. If a timeout leaves admission unknown, reconcile by the original key. The host runs the consumer, commits by the original key and acknowledges only after durable processing. Check the projected revision separately.
-- **Publish.** Call `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?` with a dedicated MongoDB collection, scoped key and `NonZeroU32` lease duration. Proceed only with `Some(lease)`. Renew with `lease.renew().await?` before expiry only if allowed. A hard limit on ownership forbids extending it. Only `lease.publish(result).await?` returning `true` confirms publication. Stop on a failed renewal or zero matches. Read the record after a lost reply. The lease protects this document alone. An external side effect needs its own protection.
+- **Publish.** Call `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, collection, key).await?` with a dedicated MongoDB collection, scoped key and `NonZeroU32` lease duration. Proceed only with `Some(lease)`. Renew with `lease.renew().await?` before expiry only if allowed. A hard limit on ownership forbids extending it. Only `lease.publish(result).await?` returning `true` confirms publication. MongoDB checks the owner, generation, server-side expiry and absence of a result together. Stop on a failed renewal or zero matches. Read the record after a lost reply. The lease protects this document alone. An external side effect needs its own protection.
 
-Before queueing, verify Redis Streams, AOF, `noeviction`, capacity and `WAITAOF 1 0 3000` on Redis 7.2 or later. Local persistence leaves failover recovery dependent on deployment settings. The v0.7.0 stream client accepts only a URL. Keep certificate checks enabled. Stay on the existing path if TLS requires injecting a private root or the flush guarantee is unavailable.
+Before queueing, verify Redis Streams, AOF, `noeviction`, capacity and local persistence on Redis 7.2 or later. The [booking preflight](examples/support/broker.rs) uses `WAITAOF 1 0 1000` and the [shipping preflight](examples/summer_jobs.rs) uses `WAITAOF 1 0 3000`. The last argument is a timeout in milliseconds. Local persistence leaves failover recovery dependent on deployment settings. The v0.7.0 stream client accepts only a URL. Keep certificate checks enabled. Stay on the existing path if TLS requires injecting a private root or the flush guarantee is unavailable.
+
+The [booking consumer](tests/storage/commands.rs) commits to the journal, publishes a notice, then acknowledges the command. Acknowledge the notice only after updating the projection. A minimum-revision query can return `Missing`, `Behind`, `Ready` or a storage error. Use `Journal::project_at_least` to rebuild from the authoritative history after missed notices. Record a withdrawal as a higher revision.
+
+Separate streams by application, environment, tenant, protocol version and purpose. Keep consumer groups stable and instance names unique. The example processes one item at a time and allows 30 seconds before takeover. Measure the longest processing time, pauses and network delays before choosing a production interval. In the [failure rehearsal](tests/storage/faults.rs), after three failed deliveries retain the pending entry and original ID. Restore missing predecessors or repair the input and reconcile by business key. Link any replacement ID to the original. [Trim only a safe prefix](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/stream-retention.md) across all required groups. Allow space for pending and unread work, the longest outage and AOF overhead. Refuse new work before capacity runs out.
 
 ### Recoverable workflows
 
-Call `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?` with a stable tenant and provider scope, a `NonZeroU32` timeout and a `u16` retry budget for the whole operation. Bind an immutable input and plan reference using `run.register(key, input_ref, steps).await?` with `NonZeroU16` steps.
+Call `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?` with a stable application, tenant and provider quota scope, a `NonZeroU32` timeout and a `u16` retry budget for the whole operation. Bind an immutable input and plan reference using `run.register(key, input_ref, steps).await?` with `NonZeroU16` steps.
 
-Scan `run.due().await?` on startup and on a schedule. Call `run.drive(key, send, probe).await?` for each due key with bounded concurrency. Each call sends at most once. A read-only probe can precede a send in that same call if the provider's deduplication window covers the retry and budget remains. Use the scope, key and zero-based step as the provider's idempotency key. For `Unknown`, use a read-only probe. Check the retry budget first. Resend only if the earlier request stopped without effect or the provider guarantees deduplication throughout the retry. Only `Phase::Completed` confirms all steps. Preserve receipts on `Exhausted`.
+Scan `run.due().await?` on startup and on a schedule, independently of new messages. Bound concurrency across keys. `run.defer_scope(deadline).await?` extends the shared cooldown for future admissions. Reconcile calls already sent.
+
+1. Call `run.drive(key, send, probe).await?` for a due key. Each call sends at most once. The [workflow](src/workflow.rs) records `Unknown` before dispatch. Use scope, key and zero-based step (`progress.receipts.len()`) for provider deduplication. Use attempt numbers for tracing.
+2. After a lost reply, read `run.progress(key).await?`. Probe an unknown step read-only, even if no retries remain. Only a valid receipt for that step advances the plan. `Effect::Applied` requires a nonblank reference of at most 128 bytes. A missing lookup alone leaves the effect unknown.
+3. With budget remaining, retry only after definitive evidence that the old request stopped without effect, or under a provider guarantee for the same operation, step and input. A protected replay can follow a probe in the same call. After subtracting safety margins, the [remaining deduplication window](src/workflow_policy.rs) must exceed the full timeout. An exact tie fails.
+4. Only `Phase::Completed` confirms all steps. A definitive refusal without budget leads to `Exhausted`. Keep existing receipts. Compensate only confirmed steps that the business permits you to reverse. See [interruption and recovery](tests/storage/workflow.rs).
 
 ## Rehearse handoff, failure and recovery
 
@@ -148,7 +163,7 @@ cargo run --locked --features commands --example commands
 cargo run --locked --features workflow --example workflow
 ```
 
-Run the seven live tests on isolated instances with Redis `appendfsync always`. For the [failure tests](tests/storage/faults.rs), add `TEST_REDIS_NO_AOF_URL` with AOF disabled and `TEST_REDIS_DENIED_URL` with AOF on, `noeviction` and `maxmemory 1` byte. These settings deliberately prevent confirmation. Disabling AOF can still leave a stream entry. A refused write leaves none. Neither outcome permits an acceptance receipt.
+Run the seven live tests for these two original targets on isolated instances with Redis `appendfsync always`. For the [failure tests](tests/storage/faults.rs), add `TEST_REDIS_NO_AOF_URL` with AOF disabled and `TEST_REDIS_DENIED_URL` with AOF on, `noeviction` and `maxmemory 1` byte. These settings deliberately prevent confirmation. Disabling AOF can still leave a stream entry. A refused write leaves none. Neither outcome permits an acceptance receipt.
 
 ```sh
 cargo test --release --locked --all-features --example commands --example workflow -- --ignored --test-threads=1 --nocapture
@@ -171,7 +186,7 @@ Run `cargo test --locked --features summer --test summer` for [startup, cancella
 1. Existing applications can retain their current dependencies until they opt in. Adopt one operation at a time. Keep the original path available. Review the Git tag, resolved commit in `Cargo.lock`, feature changes and data compatibility before each upgrade. Cargo treats types from different package sources as distinct even at the same version.
 2. Test the new path with an isolated copy of existing data. Check duplicates, a lost reply, restart and the old reader. Switch writers only after stopping admission and draining the previous writer.
 3. To shut down, stop new work and timers. Refresh has no worker. Await `board.shutdown().await` for snapshots. Stop writes before releasing an unfinished lease with `lease.release().await`. Drain in-flight work and join workers before closing connections.
-4. To roll back, keep compatible consumers for queued and pending messages and retain unresolved workflow records. Restore the previous writer only once you can account for accepted work and read the persisted data. Then restore the previous dependency and lockfile when no active code needs the newer version.
+4. To roll back, stop new writes. Keep compatible consumers until both writer and projection groups have drained unread, in-flight and pending work. For a [single write-behind owner](tests/storage/commands.rs#L385-L431), `execute` confirms queue admission. Call `writer.flush().await?` and join the old owner before handoff. Preserve unresolved workflow records. Restore the previous writer only once you can account for accepted work by key and read the persisted data. Restore the previous dependency and lockfile when no active code needs the newer version.
 
 ## GitHub releases
 
