@@ -735,6 +735,16 @@
       "edges": []
     },
     {
+      "path": ".github/examples.sh",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" },
+        { "kind": "runtime-input", "to": "file:tests/examples.sh" }
+      ]
+    },
+    {
       "path": ".github/release.sh",
       "owner": "host",
       "surface": "product",
@@ -796,6 +806,25 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
+    },
+    {
+      "path": "tests/examples.expected",
+      "owner": "host",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "runtime-input", "to": "file:.github/examples.sh" },
+        { "kind": "runtime-input", "to": "file:tests/examples.sh" }
+      ]
+    },
+    {
+      "path": "tests/examples.sh",
+      "owner": "host",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
     },
     {
       "path": "tests/release.sh",
@@ -1106,6 +1135,130 @@
             "operation": "verify.runtime-workflow"
           }
         ]
+      }
+    },
+    {
+      "path": "examples/summer_board.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/summer_jobs.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "examples/support/host.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/board/acceptance.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/shipping/recovery.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/booking.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/latest.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "tests/window.rs",
+      "owner": "app-runtime-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        { "kind": "test-execution", "to": "test:app-runtime-tests" },
+        { "kind": "runtime-input", "to": "file:.github/workflows/examples.yml" }
+      ]
+    },
+    {
+      "path": "booking.zh.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": "latest.zh.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": "window.zh.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": "summer.zh.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
       }
     },
     {
