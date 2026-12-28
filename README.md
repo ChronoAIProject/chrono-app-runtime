@@ -47,6 +47,33 @@ Compare the two commands using the same [reservation](examples/support/booking.r
 
 Rust checks the strategy at each call and distinguishes `Accepted` from `Committed`. Even the single-variant choices require an explicit decision. At startup, verify access, persistence and time budgets. The caller owns authorization, key scope, history retention and external idempotency. A conditional MongoDB publication cannot prevent a second call to an external service.
 
+Choose on-demand or periodic refresh only when you can skip intermediate values. An idle audience that still needs updates calls for periodic refresh. Use a journal when every change matters. Decide whether a receipt must prove commit or may prove admission alone. Multiple replicas can refresh independently. Only the shared publication needs a lease. For uncertain external effects, reconcile by key before retrying. If neither lookup nor deduplication is available, leave the outcome unknown. Establish authorization, key scope, freshness, loss tolerance and recovery before writing the call.
+
+## Combine the choices
+
+The two standalone [Summer applications](summer.zh.md) bind only to loopback. Start one in a terminal, then use the printed address in another. The [shared host](examples/support/host.rs) stops accepting requests on Ctrl+C or worker failure and allows three seconds for HTTP drainage. Success exits 0. A failed start, worker error or incomplete drain exits nonzero. The programs keep your data.
+
+- **[Board](examples/summer_board.rs)** requires an existing file at `BOARD_FILE`. Put `7` in it, then run `cargo run --locked --features periodic,summer --example summer_board`. After startup replace the file with `9`. Allow a 250 ms refresh interval before the first GET to `/board`. Expect 200 and `9`. Invalid initial input fails startup. After a failed load, data older than one second returns 503. Stop before removing your file. Run the [three HTTP tests](tests/board/acceptance.rs) with `cargo test --locked --features periodic,summer --example summer_board`.
+- **[Shipping](examples/summer_jobs.rs)** uses the isolated stores described above. Export `MONGODB_URI`, a fresh `MONGODB_DATABASE`, `REDIS_URL` and `LABEL_TENANT=warehouse`. The program rejects `REDIS_CA_FILE` and insecure URLs. Run `cargo run --locked --features commands,workflow,summer --example summer_jobs`. POST `/labels/42` returns 202 and a message ID after local persistence. GET the same resource for `Completed` and the printer receipt. A 503 distinguishes `Rejected` from `Unknown`. Reconcile unknown operations under the same tenant, input and step. Restart with the same database and tenant. Only remove the disposable database and `<database>:<tenant>:labels` stream after all work is resolved and consumers have stopped.
+
+For [shipping recovery](tests/shipping/recovery.rs), supply all four `TEST_*` store URLs in the failure section, including both fault brokers. Grant `collMod` and `RENAMENX` in the isolated environment. The exact filter must run **one** test. Expect one pending entry after interruption, one label each for 42 and 43 after takeover, then 32 effects and zero pending entries after interrupted acknowledgements.
+
+```sh
+cargo test --release --locked --features commands,workflow,summer --example summer_jobs -- --ignored --exact application_job_recovery --show-output
+cargo test --release --locked --features commands --test booking -- --ignored --test-threads=1 --nocapture
+cargo test --release --locked --features commands --test latest -- --include-ignored --test-threads=1 --nocapture
+cargo test --release --locked --features periodic,commands --test window -- --include-ignored --test-threads=1 --nocapture
+```
+
+| Rehearsal | Expected result and scope |
+|---|---|
+| [Booking](tests/booking.rs) · [method](booking.zh.md) | Two tests, both stores. Use two copies of a two-seat order to separate admission, commit and projection visibility. After warm-up each path runs three rounds of 128 orders. Rebuild missing views from the journal. |
+| [Latest check](tests/latest.rs) · [handoff](latest.zh.md) | Four tests, MongoDB only. Leave `LATEST_HANDOFF` unset for an ordinary run. A late version 7 cannot overwrite 8. A cancelled task returns capacity. Independent pools can each admit two. To exercise process exit, run only `restart_before_dispatch` with `LATEST_HANDOFF=submit`, then repeat with its printed ticket. |
+| [Standings](tests/window.rs) · [method](window.zh.md) | Two tests, MongoDB only. A cached read cannot extend source validity. Only the replacement owner publishes. Reconnect and recover all four windows, including warm-up. |
+
+The drivers remove private data on success. Preserve the original output after interruption and check ownership before cleanup. Check exit codes and actual counts. Skipped tests and empty filters provide no evidence. The [five strict proofs](.chrono-harness/projects.json) cover library policy decisions. The examples supply the application-specific limits and reconciliation. Repeat storage and HTTP checks at the deployment boundary. Release timings cover only the stated input, service configuration and measurement window.
+
+
 ## Run a refresh
 
 Use Rust 1.97 or later. From a clean checkout of the release you selected, create a consumer outside the checkout. The command pins the exact source you are reading. The default build uses only Tokio and needs no services. In an existing application, keep your verified revision and enable features on that dependency.

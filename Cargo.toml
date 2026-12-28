@@ -1,6 +1,6 @@
 [package]
 name = "chrono-app-runtime"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.97"
 publish = false
@@ -29,10 +29,12 @@ mongodb = { version = "3", default-features = false, features = ["bson-3", "comp
 serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
+axum = "0.8"
+summer-web = { version = "0.7.3", default-features = false }
 kameo = { version = "0.22", default-features = false, features = ["macros"] }
 redis = { version = "1", default-features = false, features = ["connection-manager", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 serde_json = "1"
-tokio = { version = "1", features = ["test-util", "io-util", "net", "rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["fs", "signal", "test-util", "io-util", "net", "rt-multi-thread", "macros"] }
 
 [[test]]
 name = "summer"
@@ -78,3 +80,25 @@ required-features = ["commands"]
 [[example]]
 name = "recoverable_workflow"
 required-features = ["workflow"]
+
+[[example]]
+name = "summer_board"
+test = true
+required-features = ["summer", "periodic"]
+
+[[example]]
+name = "summer_jobs"
+test = true
+required-features = ["summer", "commands", "workflow"]
+
+[[test]]
+name = "booking"
+required-features = ["commands"]
+
+[[test]]
+name = "latest"
+required-features = ["commands"]
+
+[[test]]
+name = "window"
+required-features = ["periodic", "commands"]
