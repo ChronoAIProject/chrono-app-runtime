@@ -109,6 +109,29 @@ impl<T: Send + Sync + 'static> PeriodicSnapshot<T> {
     /// Keep side effects and durable writes out of the loader.
     ///
     /// Snapshot consumers explicitly accept skipping intermediate versions.
+    ///
+    /// ```
+    /// use chrono_app_runtime::periodic::{Audience, Completion, PeriodicSnapshot, PeriodicTradeoff};
+    /// use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let board = PeriodicSnapshot::start(
+    ///     Duration::from_millis(100),
+    ///     PeriodicTradeoff::SkipIntermediateWithin(Duration::from_secs(5)),
+    ///     Audience::Always,
+    ///     || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
+    ///     |_| async { Some((7, 42)) },
+    /// )?;
+    /// let mut events = board.subscribe().ok_or("actor stopped")?;
+    /// tokio::time::timeout(Duration::from_secs(3),
+    ///     events.wait_for(|event| *event == Completion::Published(7))).await??;
+    /// assert_eq!(board.read().await.map_err(|_| "view unavailable")?.snapshot.value, 42);
+    /// board.shutdown().await;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
     /// ```compile_fail,E0061
     /// use chrono_app_runtime::periodic::{PeriodicSnapshot, Audience};
     /// use std::time::Duration;
@@ -173,6 +196,14 @@ impl<T: Send + Sync + 'static> PeriodicSnapshot<T> {
             .await
             .map_err(|_| ReadError::Stopped)?
             .0
+    }
+
+    /// Observe actor termination without becoming a snapshot subscriber.
+    /// An application supervising an always-on view can distinguish a stopped
+    /// actor from a failed load, which is retried in the next window.
+    // verus-boundary 59425558d391e7e36bc6a077a5542c7956552bc3e3ac93c208648b7faf99eb8a Waits for Kameo's shutdown notification without holding a watch receiver.
+    pub async fn wait_for_shutdown(&self) {
+        self.actor.wait_for_shutdown().await;
     }
 
     /// Acknowledges recording the change. Publication can follow later.
