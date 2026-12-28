@@ -159,6 +159,8 @@ cargo test --release --locked --all-features --example commands --example workfl
 
 需要单独复验时，在命令末尾加 `faults::` 运行故障场景，或加 `load::` 测量[队列与写入争用](tests/storage/load.rs)，或加 `reconciliation::` 测量[工作流恢复](tests/storage/reconciliation.rs)。保留优化构建，排除预热轮，在相同负载下比较微秒级耗时。[存储工作流](.github/workflows/examples.yml) 会验证受影响的 PR，并在发布前检查推送的确切提交。
 
+设好四个存储地址后，运行 `sh .github/examples.sh` 可复验工作流的优化构建测试。它逐一核对[21 个通过的测试名和 4 条发货故障回执](tests/examples.expected)，覆盖命令、工作流、Summer 看板与发货、预订（含 `paired_latency`）、最新检查和榜单。Cargo 失败或缺少任一结果都会阻止发布。工作流还会分别运行原有 8 个程序。
+
 ## 在 Summer 中管理常驻任务
 
 应用有常驻工作时才启用 `summer`。按业务另选 `periodic`、`commands` 或 `workflow`，仍须传入原操作的取舍。[原生插件](src/summer.rs) 从指定的应用按类型取组件，不创建监听器或数据库连接。Summer 0.7.2 组合暂时固定 TOML 合并依赖为 0.3.11，待[上游修复](https://github.com/summer-rs/summer-rs/pull/260)发布后复核。

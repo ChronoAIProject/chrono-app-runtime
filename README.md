@@ -171,6 +171,8 @@ cargo test --release --locked --all-features --example commands --example workfl
 
 To isolate a scenario, append `faults::` for faults, `load::` for [queue and contention measurements](tests/storage/load.rs), or `reconciliation::` for [workflow measurements](tests/storage/reconciliation.rs). Keep release mode, exclude the warm-up round and compare microseconds under the same load. The [storage workflow](.github/workflows/examples.yml) checks affected pull requests and the exact push commit before publication.
 
+With all four store URLs set, run `sh .github/examples.sh` to repeat the workflow's release-mode tests. It checks the [21 passing test names and four shipping fault receipts](tests/examples.expected) across commands, workflow, the Summer board and shipping apps, booking (including `paired_latency`), latest checks and standings. A failed Cargo command or a missing result blocks publication. The workflow also runs the eight original programs separately.
+
 ## Run supervised work with Summer
 
 Enable `summer` only if a Summer application has resident workers. Add `periodic`, `commands` or `workflow` for the actual operation. Each retains its required choice. The [native plugin](src/summer.rs) resolves typed components on the supplied app. It opens no sockets or databases. With Summer 0.7.2 the feature pins the TOML merge dependency to 0.3.11 until [the upstream fix](https://github.com/summer-rs/summer-rs/pull/260) ships.
